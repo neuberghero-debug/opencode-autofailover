@@ -118,7 +118,7 @@ export GEMINI_API_KEY="your-key"</code></pre>
         <article class="step">
           <h3><span>4</span> Run the installer</h3>
           <pre><code>./scripts/install-macos.sh</code></pre>
-          <p>The service is installed as <code>ai.opencode.autofailover</code> and starts automatically after login.</p>
+          <p>The installer registers the service as <code>ai.opencode.autofailover</code> and starts it automatically after login.</p>
         </article>
         <article class="step">
           <h3><span>5</span> Use the automatic model</h3>
@@ -165,7 +165,7 @@ OPENCODE_AUTOFAILOVER_KEY=local</code></pre>
         </article>
         <article>
           <h3>Hot reload</h3>
-          <p>Changes to <code>config.jsonc</code> and <code>secrets.env</code> are picked up automatically. OpenCode does not need to restart.</p>
+          <p>The proxy reloads changes to <code>config.jsonc</code> and <code>secrets.env</code> automatically. OpenCode does not need to restart.</p>
           <p>If you change the listen host or port, restart the service:</p>
           <pre><code>launchctl kickstart -k gui/$UID/ai.opencode.autofailover</code></pre>
         </article>
@@ -202,7 +202,7 @@ OPENCODE_AUTOFAILOVER_KEY=local</code></pre>
       <div class="section-heading">
         <p class="section-kicker">04 · Files</p>
         <h2>Download and inspect every file</h2>
-        <p>The ZIP is the complete package. Individual files are also published here for inspection before installation.</p>
+        <p>The ZIP is the complete package. This site also publishes individual files for inspection before installation.</p>
       </div>
 
       <div class="download-box">
