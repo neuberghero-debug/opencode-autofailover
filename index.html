@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Native macOS build, install guide, IPv6 pool setup, source code, and operating notes for opencode-unlimited-proxy.">
+  <meta name="description" content="One-command native macOS installer for opencode-unlimited-proxy, with automatic OpenCode setup, launchd services, IPv6 rotation, verification and uninstall instructions.">
   <title>OpenCode Unlimited Proxy for macOS</title>
   <link rel="stylesheet" href="styles.css">
   <script src="script.js" defer></script>
@@ -15,21 +15,21 @@
     <nav class="nav wrap" aria-label="Main navigation">
       <a class="brand" href="#top">opencode-unlimited-proxy</a>
       <div class="nav-links">
-        <a href="#why-native">Why native</a>
         <a href="#install">Install</a>
-        <a href="#ipv6">IPv6</a>
-        <a href="#code">Code</a>
-        <a href="#operate">Operate</a>
+        <a href="#automatic">Automatic setup</a>
+        <a href="#ipv6">IPv6 modes</a>
+        <a href="#security">Security</a>
+        <a href="#use">Use</a>
         <a href="#help">Help</a>
       </div>
       <details class="mobile-menu">
         <summary>Menu</summary>
         <div class="menu-links">
-          <a href="#why-native">Why native</a>
           <a href="#install">Install</a>
-          <a href="#ipv6">IPv6</a>
-          <a href="#code">Code</a>
-          <a href="#operate">Operate</a>
+          <a href="#automatic">Automatic setup</a>
+          <a href="#ipv6">IPv6 modes</a>
+          <a href="#security">Security</a>
+          <a href="#use">Use</a>
           <a href="#help">Help</a>
         </div>
       </details>
@@ -39,202 +39,229 @@
   <main id="main">
     <section class="hero wrap" id="top">
       <div class="hero-copy">
-        <p class="eyebrow">Native macOS path</p>
-        <h1>WARP rotation without Docker Desktop.</h1>
-        <p class="lede">This build runs the patched <code>opencode2api</code> engine directly on Darwin. macOS gets concrete IPv6 interface aliases, launchd services, a local OpenAI-compatible endpoint, and a native Arm64 or Intel binary.</p>
+        <p class="eyebrow">Native macOS installer</p>
+        <h1>One command. Then use OpenCode.</h1>
+        <p class="lede">Installs a native macOS gateway, installs OpenCode when it is missing, configures the provider, creates random local credentials, and starts the service automatically. No Docker, Homebrew, Go, or manual JSON editing.</p>
         <div class="hero-actions">
-          <a class="button button-primary" href="download/opencode-unlimited-proxy-macos-native.zip" download>Download macOS bundle</a>
-          <a class="button button-secondary" href="files/macos/patches/0001-warp-source-ipv6-pool.patch">Inspect the patch</a>
+          <a class="button button-primary" href="#install">Install now</a>
+          <a class="button button-secondary" href="install.sh">Read the installer first</a>
         </div>
-        <dl class="release-meta" aria-label="Bundle details">
-          <div><dt>Format</dt><dd>Source snapshot ZIP</dd></div>
-          <div><dt>Targets</dt><dd>Darwin arm64 and amd64</dd></div>
-          <div><dt>SHA-256</dt><dd><code>4eac919c…</code></dd></div>
+        <dl class="release-meta" aria-label="Release details">
+          <div><dt>Macs</dt><dd>Apple Silicon and Intel</dd></div>
+          <div><dt>Download</dt><dd>Checksummed ZIP, 13 MB</dd></div>
+          <div><dt>SHA-256</dt><dd><code>c5e7d964…</code></dd></div>
         </dl>
       </div>
 
-      <div class="route-panel" aria-label="Native request path">
+      <div class="route-panel" aria-label="Installation command and result">
         <div class="route-block route-local">
-          <span>OpenCode</span>
-          <strong>127.0.0.1:8080/v1</strong>
+          <span>Paste into Terminal</span>
+          <strong>curl …/install.sh | bash</strong>
         </div>
         <div class="route-line" aria-hidden="true"></div>
-        <div class="route-block">
-          <span>opencode2api</span>
-          <strong>userspace WARP</strong>
+        <div class="pool-list" role="list" aria-label="Automatic installation results">
+          <div class="pool-item" role="listitem"><b>1. Verify</b><span>checksum</span></div>
+          <div class="pool-item" role="listitem"><b>2. Install</b><span>native binary</span></div>
+          <div class="pool-item" role="listitem"><b>3. Configure</b><span>OpenCode</span></div>
+          <div class="pool-item" role="listitem"><b>4. Start</b><span>launchd</span></div>
         </div>
-        <div class="pool-list" role="list" aria-label="Configured source addresses">
-          <div class="pool-item" role="listitem"><b>2001:db8:…::100</b><span>reserved</span></div>
-          <div class="pool-item" role="listitem"><b>2001:db8:…::101</b><span>ready</span></div>
-          <div class="pool-item" role="listitem"><b>2001:db8:…::102</b><span>ready</span></div>
-        </div>
-        <p class="route-note">Each WARP exit binds one alias that macOS already owns. Freebind is not required.</p>
+        <p class="route-note">The API stays on <code>127.0.0.1</code>. The dashboard password and API key are random for every installation.</p>
       </div>
     </section>
 
     <section class="notice wrap" aria-labelledby="requirement-title">
-      <h2 id="requirement-title">The one real requirement</h2>
-      <p>Rotation needs a global IPv6 <strong>/64 that is routed or delegated to your Mac or network</strong>. A single consumer IPv6 address is not enough. Without that prefix, the service can still run, but it cannot give each exit a different source address.</p>
-    </section>
-
-    <section class="section wrap split" id="why-native">
-      <div class="section-intro">
-        <p class="section-kicker">01 · Why native</p>
-        <h2>Docker Desktop cannot fake the Linux network.</h2>
-        <p>The upstream engine is already portable Go and uses userspace WireGuard. The blocker was Darwin’s missing Linux freebind API, not WARP itself.</p>
-      </div>
-      <div class="compare-grid">
-        <article class="compare-card">
-          <h3>Docker Desktop path</h3>
-          <p>Containers live in a Linux VM. They do not receive Linux host networking, host <code>/dev/net/tun</code>, or the host’s routed IPv6 source addresses. Bridge mode can still proxy HTTP, but it cannot rotate WARP exits by itself.</p>
-        </article>
-        <article class="compare-card compare-card-dark">
-          <h3>Native macOS path</h3>
-          <p>The installer compiles Darwin binaries, applies a source-address pool patch, assigns concrete IPv6 aliases, and starts launchd services after the addresses exist.</p>
-        </article>
-      </div>
-    </section>
-
-    <section class="section section-alt wrap split">
-      <div class="section-intro">
-        <p class="section-kicker">02 · Engine patch</p>
-        <h2>Freebind replaced by owned addresses.</h2>
-        <p>The patch adds <code>warp.source_ipv6_pool</code>, validates up to 512 addresses, and lets each registered WARP exit reserve one address until it closes.</p>
-      </div>
-      <div class="guide-stack">
-        <article>
-          <h3>Rendered config</h3>
-          <pre><code>{
-  "warp": {
-    "enabled": true,
-    "stack": "ipv6",
-    "pool_size": 4,
-    "source_ipv6_pool": [
-      "2001:db8:1234:5600::100",
-      "2001:db8:1234:5600::101",
-      "2001:db8:1234:5600::102"
-    ]
-  }
-}</code></pre>
-        </article>
-        <article>
-          <h3>What changed upstream</h3>
-          <ul class="plain-list">
-            <li><code>internal/config</code> validates, normalizes, deduplicates, and rejects conflicting source settings.</li>
-            <li><code>internal/warp/source_pool.go</code> owns the reservation free-list.</li>
-            <li><code>internal/gateway/runtime.go</code> passes the pool into WARP.</li>
-            <li><code>internal/warp/exit.go</code> releases the address on exit close or failure.</li>
-          </ul>
-        </article>
-      </div>
+      <h2 id="requirement-title">Before you install</h2>
+      <p>You need a Mac, an administrator password, and internet access. For full quota rotation you also need a global IPv6 <strong>/64 routed or delegated to your network</strong>. Without that prefix the installer automatically uses basic WARP mode: the gateway still works, but it does not multiply egress blocks.</p>
     </section>
 
     <section class="section wrap" id="install">
       <div class="section-heading">
-        <p class="section-kicker">03 · Install</p>
-        <h2>Install it on your Mac.</h2>
-        <p>Build from the published source bundle or use the same files inside the wrapper repository. The installer asks for sudo only when launchd and interface aliases require it.</p>
+        <p class="section-kicker">01 · Install</p>
+        <h2>Install in one paste.</h2>
+        <p>Open Terminal, paste this command, and press Return. Enter your normal macOS password when <code>sudo</code> asks; the password field does not show characters while you type.</p>
       </div>
 
       <ol class="install-steps">
         <li>
-          <h3>Install the tools</h3>
-          <pre><code>brew install go git
-xcode-select --install</code></pre>
-          <p>Go builds the engine. Git fetches the pinned upstream source. Xcode command line tools provide the normal macOS build environment.</p>
+          <h3>Paste the installer command</h3>
+          <pre><code>curl -fsSL https://neuberghero-debug.github.io/opencode-autofailover/install.sh | bash</code></pre>
+          <p>The script first copies itself out of the pipe, so later install steps do not consume the rest of the script as input.</p>
         </li>
         <li>
-          <h3>Download and unpack the bundle</h3>
-          <pre><code>curl -LO https://neuberghero-debug.github.io/opencode-autofailover/download/opencode-unlimited-proxy-macos-native.zip
-unzip opencode-unlimited-proxy-macos-native.zip
-cd opencode-unlimited-proxy-macos-native
-chmod +x scripts/*.sh macos/helpers/*.sh</code></pre>
+          <h3>Let it install OpenCode if needed</h3>
+          <pre><code>opencode</code></pre>
+          <p>If OpenCode is not already installed, the official OpenCode installer runs first. If your shell cannot find <code>opencode</code> afterwards, open a new Terminal window.</p>
         </li>
         <li>
-          <h3>Check IPv6 first</h3>
-          <pre><code>route -n get -inet6 default
-./macos/helpers/ipv6-pool.sh detect --count 8</code></pre>
-          <p>The detector finds the default IPv6 interface and a configured global /64. A delegated prefix that is not yet on the interface can be passed explicitly to the installer.</p>
+          <h3>Approve the system steps</h3>
+          <pre><code>sudo launchctl bootstrap system …
+sudo ifconfig en0 inet6 …</code></pre>
+          <p><code>sudo</code> is used only for launchd services and IPv6 interface aliases. The gateway itself runs as your user, not as root.</p>
         </li>
         <li>
-          <h3>Run the native installer</h3>
-          <pre><code>sudo ./scripts/install-macos.sh \
-  --accept-tos \
-  --ipv6-prefix auto \
-  --source-count 128</code></pre>
-          <p><code>--accept-tos</code> confirms that you accepted Cloudflare’s terms for WARP. Use <code>--ipv6-prefix 2001:db8:1234:5600::/64 --interface en0</code> when the routed prefix is delegated but absent from the interface.</p>
-        </li>
-        <li>
-          <h3>Point OpenCode at the gateway</h3>
-          <pre><code>{
-  "model": "opencode-unlimited-proxy/beam-free",
-  "provider": {
-    "opencode-unlimited-proxy": {
-      "npm": "@ai-sdk/openai-compatible",
-      "options": {
-        "baseURL": "http://127.0.0.1:8080/v1",
-        "apiKey": "local-test-key"
-      },
-      "models": { "beam-free": {} }
-    }
-  }
-}</code></pre>
-          <p>Replace the key with the generated value in <code>~/Library/Application Support/opencode-unlimited-proxy/CREDENTIALS.txt</code>. The live model list is served by <code>/v1/models</code>.</p>
-        </li>
-        <li>
-          <h3>Verify the service</h3>
-          <pre><code>curl http://127.0.0.1:8080/healthz
-curl http://127.0.0.1:8080/v1/models
-tail -f ~/Library/Logs/opencode-unlimited-proxy/engine.err</code></pre>
+          <h3>Start using it</h3>
+          <pre><code>cd your-project
+opencode</code></pre>
+          <p>OpenCode is already configured to use the local provider. If you want a smoke test instead, run <code>opencode run "23*17 ?"</code>.</p>
         </li>
       </ol>
     </section>
 
-    <section class="section section-alt wrap split" id="ipv6">
+    <section class="section section-alt wrap split" id="automatic">
       <div class="section-intro">
-        <p class="section-kicker">04 · IPv6 pool</p>
-        <h2>How the aliases work.</h2>
-        <p>macOS lets a socket bind an address only after that address exists on an interface. The pool helper therefore writes a concrete alias list, assigns it, and keeps the list for boot-time restore.</p>
+        <p class="section-kicker">02 · Automatic setup</p>
+        <h2>What the command does for you.</h2>
+        <p>The installer is deliberately narrow: download, verify, install, configure, start. It does not ask you to compile anything or edit OpenCode JSON by hand.</p>
       </div>
-      <div class="ipv6-grid">
-        <article>
-          <h3>Generated addresses</h3>
-          <pre><code>prefix: 2001:db8:1234:5600::/64
-iface:  en0
-count:  4
-
-2001:db8:1234:5600::100
-2001:db8:1234:5600::101
-2001:db8:1234:5600::102
-2001:db8:1234:5600::103</code></pre>
+      <div class="compare-grid">
+        <article class="compare-card">
+          <h3>Download and verification</h3>
+          <p>Downloads a 13 MB release ZIP, verifies the published SHA-256 checksum before unpacking, chooses the correct Apple Silicon or Intel binary, and removes the quarantine attribute from the locally installed files.</p>
         </article>
-        <article>
-          <h3>Boot-time topology</h3>
-          <ol class="plain-list ordered">
-            <li>Root LaunchDaemon runs <code>ipv6-pool.sh apply</code>.</li>
-            <li>The helper waits for the interface, then restores every alias.</li>
-            <li>The user LaunchDaemon starts <code>run-engine.sh</code>.</li>
-            <li>The engine binds WARP exits only to reserved aliases.</li>
-          </ol>
+        <article class="compare-card">
+          <h3>OpenCode integration</h3>
+          <p>Uses a small native helper that understands JSONC. It merges the provider into <code>~/.config/opencode</code>, writes the current OpenCode v2 <code>providers</code> format, and creates a backup before changing an existing config.</p>
         </article>
-        <article class="wide">
-          <h3>Honest fallback</h3>
-          <p><code>--allow-shared-egress</code> skips strict rotation requirements and still gives you the local gateway, dashboard, and WARP tunnel. It does not create extra IPv6 source addresses or extra quota blocks. Use it only when you understand that limitation.</p>
+        <article class="compare-card">
+          <h3>Service startup</h3>
+          <p>Creates one root LaunchDaemon to restore IPv6 aliases at boot and one user LaunchDaemon for the gateway. The gateway waits until the aliases exist before accepting traffic.</p>
+        </article>
+        <article class="compare-card">
+          <h3>Credentials and ports</h3>
+          <p>Generates a random API key and dashboard password, stores them in <code>CREDENTIALS.txt</code>, and reuses existing local credentials when you rerun the installer as an upgrade.</p>
         </article>
       </div>
     </section>
 
-    <section class="section wrap" id="code">
+    <section class="section wrap split" id="ipv6">
+      <div class="section-intro">
+        <p class="section-kicker">03 · IPv6 modes</p>
+        <h2>Two modes, chosen automatically.</h2>
+        <p>The installer detects what your network can actually support. It does not pretend that inventing neighbouring addresses works when the prefix is not routed to you.</p>
+      </div>
+      <div class="ipv6-grid">
+        <article>
+          <h3>Full rotation mode</h3>
+          <p>Used when a routed global IPv6 <code>/64</code> is detected or supplied. The installer assigns concrete addresses such as <code>2001:db8:…::100</code> as interface aliases. Each WARP exit can reserve one address, giving exits distinct upstream egress blocks.</p>
+          <pre><code>curl -fsSL https://neuberghero-debug.github.io/opencode-autofailover/install.sh | \
+OUP_IPV6_PREFIX=2001:db8:1234:5600::/64 \
+OUP_INTERFACE=en0 \
+bash</code></pre>
+        </article>
+        <article>
+          <h3>Basic WARP mode</h3>
+          <p>Used when no routed <code>/64</code> is detected. The local gateway, OpenCode integration, dashboard, failover logic, and WARP tunnel still run. What is missing is additional quota blocks, because all exits share the same upstream egress block.</p>
+          <pre><code>curl -fsSL https://neuberghero-debug.github.io/opencode-autofailover/install.sh | bash</code></pre>
+        </article>
+        <article class="wide">
+          <h3>What “routed /64” means</h3>
+          <p>Your ISP, router, tunnel provider, or network must actually route that prefix to your Mac or router. A single SLAAC IPv6 address does not prove that neighbouring addresses will return traffic. If your network later delegates a suitable prefix, rerun the same install command; the bootstrap detects it and upgrades the installation to full rotation.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section section-alt wrap split" id="security">
+      <div class="section-intro">
+        <p class="section-kicker">04 · Security</p>
+        <h2>What you are trusting.</h2>
+        <p>A one-command installer is convenient, not magic. The trust boundary is explicit and the script is published as a plain file so you can read it before running it.</p>
+      </div>
+      <div class="guide-stack">
+        <article>
+          <h3>Local exposure</h3>
+          <ul class="plain-list">
+            <li>API and dashboard listen only on <code>127.0.0.1</code>.</li>
+            <li>The API key and dashboard password are random per installation.</li>
+            <li><code>CREDENTIALS.txt</code> and <code>config.json</code> are mode <code>600</code>.</li>
+            <li>The engine runs as your user; root is used only for aliases and service registration.</li>
+          </ul>
+        </article>
+        <article>
+          <h3>Network exposure</h3>
+          <ul class="plain-list">
+            <li>Traffic leaves through Cloudflare WARP. Cloudflare’s terms apply.</li>
+            <li>Outbound UDP 2408 must be allowed for WARP.</li>
+            <li>Rotating egress may breach upstream service terms. That decision and risk stay with the operator.</li>
+            <li>Do not expose the API or dashboard beyond loopback unless you understand that anyone who can reach them can spend your quota.</li>
+          </ul>
+        </article>
+        <article>
+          <h3>Inspect before running</h3>
+          <pre><code>curl -fsSL https://neuberghero-debug.github.io/opencode-autofailover/install.sh | less
+curl -fsSLO https://neuberghero-debug.github.io/opencode-autofailover/download/opencode-unlimited-proxy-macos-native.zip
+curl -fsSLO https://neuberghero-debug.github.io/opencode-autofailover/download/SHA256SUMS.macos.txt
+shasum -a 256 -c SHA256SUMS.macos.txt</code></pre>
+        </article>
+      </div>
+    </section>
+
+    <section class="section wrap" id="use">
       <div class="section-heading">
-        <p class="section-kicker">05 · Source</p>
-        <h2>Download and inspect before installing.</h2>
-        <p>The ZIP contains only the native macOS implementation, tests, license notices, and the upstream patch. Nothing runs until you execute the scripts.</p>
+        <p class="section-kicker">05 · Use</p>
+        <h2>After installation.</h2>
+        <p>OpenCode should already use the local provider. These commands verify the service and show where the installer put everything.</p>
+      </div>
+      <div class="command-grid">
+        <article><h3>Open OpenCode</h3><pre><code>cd your-project
+opencode</code></pre></article>
+        <article><h3>Smoke test</h3><pre><code>opencode run "23*17 ?"</code></pre></article>
+        <article><h3>API health</h3><pre><code>curl http://127.0.0.1:8080/healthz
+curl http://127.0.0.1:8080/v1/models</code></pre></article>
+        <article><h3>Credentials</h3><pre><code>cat "$HOME/Library/Application Support/opencode-unlimited-proxy/CREDENTIALS.txt"</code></pre></article>
+        <article><h3>Dashboard</h3><pre><code>open http://127.0.0.1:8081</code></pre></article>
+        <article><h3>Logs</h3><pre><code>tail -f "$HOME/Library/Logs/opencode-unlimited-proxy/engine.err"
+tail -f "$HOME/Library/Logs/opencode-unlimited-proxy/pool.err"</code></pre></article>
+      </div>
+    </section>
+
+    <section class="section section-alt wrap split" id="help">
+      <div class="section-intro">
+        <p class="section-kicker">06 · Help</p>
+        <h2>Fix the common failures.</h2>
+        <p>Most failures are either shell PATH, missing IPv6 routing, blocked WARP UDP, or a service that has not finished starting.</p>
+      </div>
+      <div class="faq-list">
+        <details>
+          <summary><code>opencode: command not found</code></summary>
+          <p>Open a new Terminal window first. If it still fails, use this once in the current shell:</p>
+          <pre><code>export PATH="$HOME/.opencode/bin:$PATH"
+opencode</code></pre>
+        </details>
+        <details>
+          <summary>The installer says basic WARP mode</summary>
+          <p>That is not a failed install. It means no globally routed IPv6 <code>/64</code> was visible. The gateway still works, but full rotation is impossible on that network. Rerun the installer after your network provides a routed or delegated prefix.</p>
+        </details>
+        <details>
+          <summary>The engine does not become healthy</summary>
+          <pre><code>tail -100 "$HOME/Library/Logs/opencode-unlimited-proxy/engine.err"
+tail -100 "$HOME/Library/Logs/opencode-unlimited-proxy/pool.err"
+sudo launchctl print system/org.opencodeunlimited.proxy.engine</code></pre>
+          <p>Check whether outbound UDP 2408 is blocked and whether the IPv6 aliases actually exist:</p>
+          <pre><code>ifconfig en0 inet6</code></pre>
+        </details>
+        <details>
+          <summary>OpenCode cannot authenticate</summary>
+          <p>The installer normally writes the provider automatically. Confirm that the API key in the OpenCode provider matches the key stored in <code>CREDENTIALS.txt</code>. Existing OpenCode configs are backed up before modification.</p>
+        </details>
+        <details>
+          <summary>Remove everything</summary>
+          <pre><code>"$HOME/Library/Application Support/opencode-unlimited-proxy/bin/uninstall-macos.sh"</code></pre>
+          <p>The uninstaller stops both services, removes recorded IPv6 aliases, removes the managed OpenCode provider, deletes the launchd plists, and removes the install directory. Use <code>--keep-data</code> if you want to preserve config and logs.</p>
+        </details>
+      </div>
+    </section>
+
+    <section class="section wrap" id="source">
+      <div class="section-heading">
+        <p class="section-kicker">07 · Source</p>
+        <h2>Download and inspect the release.</h2>
+        <p>The release bundle contains the prebuilt Darwin binaries, the upstream patch, install scripts, tests, license notices, and the OpenCode configuration helper source.</p>
       </div>
 
       <div class="download-box">
         <div>
           <h3>macOS native bundle</h3>
-          <p>SHA-256: <code>4eac919ca799bbb1866759e7267518fa0cf6fa24da758603ded4cc887b1b2967</code></p>
+          <p>SHA-256: <code>c5e7d964e03703e45138ef25f2e9d09e27963fc11549e78c546a0568c771f5fb</code></p>
         </div>
         <div class="download-actions">
           <a class="button button-primary" href="download/opencode-unlimited-proxy-macos-native.zip" download>Download bundle</a>
@@ -242,96 +269,40 @@ count:  4
         </div>
       </div>
 
-      <div class="table-wrap" tabindex="0" aria-label="Bundle files">
+      <div class="table-wrap" tabindex="0" aria-label="Published source files">
         <table>
           <thead><tr><th>File</th><th>Purpose</th><th>Open</th></tr></thead>
           <tbody>
-            <tr><td><code>README.md</code></td><td>Full wrapper documentation, including macOS install notes</td><td><a href="files/README.md">View</a></td></tr>
-            <tr><td><code>scripts/install-macos.sh</code></td><td>Build, render config, install LaunchDaemons, bootstrap services</td><td><a href="files/scripts/install-macos.sh">View</a></td></tr>
-            <tr><td><code>scripts/build-macos-engine.sh</code></td><td>Fetch pinned engine source, apply patch, compile Darwin binaries</td><td><a href="files/scripts/build-macos-engine.sh">View</a></td></tr>
-            <tr><td><code>scripts/uninstall-macos.sh</code></td><td>Stop services, remove aliases, plists, and install files</td><td><a href="files/scripts/uninstall-macos.sh">View</a></td></tr>
-            <tr><td><code>macos/helpers/ipv6-pool.sh</code></td><td>Detect, render, apply, and clean IPv6 aliases</td><td><a href="files/macos/helpers/ipv6-pool.sh">View</a></td></tr>
-            <tr><td><code>macos/helpers/run-engine.sh</code></td><td>Wait for aliases, then start the engine as the user</td><td><a href="files/macos/helpers/run-engine.sh">View</a></td></tr>
-            <tr><td><code>macos/launchd/pool.plist.template</code></td><td>Root LaunchDaemon for alias restoration</td><td><a href="files/macos/launchd/pool.plist.template">View</a></td></tr>
-            <tr><td><code>macos/launchd/engine.plist.template</code></td><td>User LaunchDaemon for the local API</td><td><a href="files/macos/launchd/engine.plist.template">View</a></td></tr>
-            <tr><td><code>macos/config.json.template</code></td><td>Rendered engine configuration template</td><td><a href="files/macos/config.json.template">View</a></td></tr>
-            <tr><td><code>macos/patches/0001-warp-source-ipv6-pool.patch</code></td><td>Source-address reservation patch for the upstream engine</td><td><a href="files/macos/patches/0001-warp-source-ipv6-pool.patch">View</a></td></tr>
-            <tr><td><code>tests/test_macos_native.py</code></td><td>Static coverage for scripts, templates, patch, and README</td><td><a href="files/tests/test_macos_native.py">View</a></td></tr>
-            <tr><td><code>LICENSE</code> and <code>NOTICE</code></td><td>MIT wrapper license and third-party engine notice</td><td><a href="files/LICENSE">License</a> · <a href="files/NOTICE">Notice</a></td></tr>
+            <tr><td><code>install.sh</code></td><td>The exact one-command bootstrap published on this site</td><td><a href="install.sh">View</a></td></tr>
+            <tr><td><code>scripts/install-macos.sh</code></td><td>Installs binaries, config, credentials, aliases, and launchd services</td><td><a href="files/scripts/install-macos.sh">View</a></td></tr>
+            <tr><td><code>scripts/uninstall-macos.sh</code></td><td>Stops services, removes aliases, provider entry, plists, and files</td><td><a href="files/scripts/uninstall-macos.sh">View</a></td></tr>
+            <tr><td><code>scripts/build-macos-engine.sh</code></td><td>Fetches the pinned upstream engine and compiles Darwin binaries</td><td><a href="files/scripts/build-macos-engine.sh">View</a></td></tr>
+            <tr><td><code>macos/opencode-configure/main.go</code></td><td>JSONC-safe OpenCode provider merger using the current v2 schema</td><td><a href="files/macos/opencode-configure/main.go">View</a></td></tr>
+            <tr><td><code>macos/helpers/ipv6-pool.sh</code></td><td>Detects, renders, applies, and removes macOS IPv6 aliases</td><td><a href="files/macos/helpers/ipv6-pool.sh">View</a></td></tr>
+            <tr><td><code>macos/patches/0001-warp-source-ipv6-pool.patch</code></td><td>Adds source-address reservations to the upstream WARP engine</td><td><a href="files/macos/patches/0001-warp-source-ipv6-pool.patch">View</a></td></tr>
+            <tr><td><code>tests/test_macos_native.py</code></td><td>Static coverage for the macOS installer path</td><td><a href="files/tests/test_macos_native.py">View</a></td></tr>
+            <tr><td><code>README.md</code>, <code>LICENSE</code>, <code>NOTICE</code></td><td>Full project documentation and legal notices</td><td><a href="files/README.md">README</a> · <a href="files/LICENSE">License</a> · <a href="files/NOTICE">Notice</a></td></tr>
           </tbody>
         </table>
-      </div>
-    </section>
-
-    <section class="section section-alt wrap split" id="operate">
-      <div class="section-intro">
-        <p class="section-kicker">06 · Operate</p>
-        <h2>Check health, aliases, and logs.</h2>
-        <p>All listeners stay on loopback. The dashboard is available at <code>http://127.0.0.1:8081</code> unless installed with <code>--no-webui</code>.</p>
-      </div>
-      <div class="command-grid">
-        <article><h3>Health</h3><pre><code>curl http://127.0.0.1:8080/healthz</code></pre></article>
-        <article><h3>Engine log</h3><pre><code>tail -f ~/Library/Logs/opencode-unlimited-proxy/engine.err</code></pre></article>
-        <article><h3>Alias state</h3><pre><code>sudo ifconfig en0 inet6</code></pre></article>
-        <article><h3>Pool restore log</h3><pre><code>tail -f ~/Library/Logs/opencode-unlimited-proxy/pool.err</code></pre></article>
-        <article><h3>Restart API</h3><pre><code>launchctl kickstart -k system/com.ebouther.opencode-unlimited-proxy.engine</code></pre></article>
-        <article><h3>Restore aliases</h3><pre><code>sudo launchctl kickstart -k system/com.ebouther.opencode-unlimited-proxy.ipv6pool</code></pre></article>
-      </div>
-    </section>
-
-    <section class="section wrap split" id="help">
-      <div class="section-intro">
-        <p class="section-kicker">07 · Help</p>
-        <h2>When it fails, read the exact gate.</h2>
-        <p>Installer errors name the missing requirement. These checks separate a prefix problem from a launchd, WARP, or OpenCode config problem.</p>
-      </div>
-      <div class="faq-list">
-        <details>
-          <summary><code>no routed global /64 detected</code></summary>
-          <p>Pass a delegated prefix explicitly:</p>
-          <pre><code>sudo ./scripts/install-macos.sh --accept-tos \
-  --ipv6-prefix 2001:db8:1234:5600::/64 \
-  --interface en0</code></pre>
-          <p>If your network does not route that prefix to the Mac, the aliases are local only and will not rotate upstream egress.</p>
-        </details>
-        <details>
-          <summary>The API never starts</summary>
-          <pre><code>tail -100 ~/Library/Logs/opencode-unlimited-proxy/engine.err
-sudo launchctl print system/com.ebouther.opencode-unlimited-proxy.engine</code></pre>
-          <p>The user daemon waits for the alias list. Check <code>pool.err</code> when it stops before the engine process starts.</p>
-        </details>
-        <details>
-          <summary>WARP cannot connect</summary>
-          <p>Confirm outbound UDP 2408, rerun the installer after accepting Cloudflare’s terms, and check the engine log. Corporate networks and captive portals commonly block this path.</p>
-        </details>
-        <details>
-          <summary>OpenCode gets authentication errors</summary>
-          <p>Read the generated key from <code>CREDENTIALS.txt</code> and place the same value in <code>apiKey</code>. The default <code>local-test-key</code> in examples must match the rendered <code>server_keys</code> config.</p>
-        </details>
-        <details>
-          <summary>Remove everything</summary>
-          <pre><code>sudo ./scripts/uninstall-macos.sh</code></pre>
-          <p>The uninstaller boots out both services, removes all recorded aliases, deletes plists, and removes the install directory. Use <code>--keep-data</code> to preserve config and logs.</p>
-        </details>
       </div>
     </section>
 
     <section class="status-strip wrap" aria-labelledby="status-title">
       <div>
         <p class="section-kicker">Verification</p>
-        <h2 id="status-title">Built and tested, with one honest gap.</h2>
+        <h2 id="status-title">What is tested, and what is not.</h2>
       </div>
       <ul class="status-list">
-        <li><strong>Passed:</strong> Darwin arm64 and amd64 Mach-O builds, Linux amd64 ELF build, upstream <code>go test ./...</code>, and the wrapper suite: 154 tests, 2 skipped.</li>
-        <li><strong>Passed:</strong> syntax checks for the launchd templates, shell helpers, config rendering, patch application, and macOS-specific Python tests.</li>
-        <li><strong>Not yet proven:</strong> a live install on a physical Mac with real routed IPv6. Run the IPv6 checks first and keep the logs above for diagnosis.</li>
+        <li><strong>Tested:</strong> Darwin arm64 and amd64 Mach-O builds, checksum verification, Go helper tests, shell syntax, launchd templates, patch application, and the macOS structural test suite.</li>
+        <li><strong>Tested:</strong> the generated OpenCode provider config validates against the live OpenCode configuration schema.</li>
+        <li><strong>Not yet proven:</strong> a live end-to-end install on a physical Mac with real routed IPv6. The installer reports its exact mode and leaves logs for the first real-network run.</li>
       </ul>
     </section>
   </main>
 
   <footer class="site-footer">
     <div class="wrap footer-grid">
-      <p>Native macOS implementation for <a href="https://github.com/ebouther/opencode-unlimited-proxy">opencode-unlimited-proxy</a>.</p>
+      <p>Native macOS implementation for <a href="https://github.com/ebouther/opencode-unlimited-proxy">opencode-unlimited-proxy</a>. Not affiliated with OpenCode or Cloudflare.</p>
       <a href="#top">Back to top</a>
     </div>
   </footer>

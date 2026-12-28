@@ -364,7 +364,8 @@ pre code {
   position: absolute;
   top: 0.5rem;
   right: 0.5rem;
-  min-height: 34px;
+  min-width: 44px;
+  min-height: 44px;
   border: 1px solid var(--ink);
   border-radius: 6px;
   background: var(--surface);
@@ -448,6 +449,18 @@ th {
 }
 tbody tr:last-child td { border-bottom: 0; }
 td a { font-weight: 720; }
+
+.split > *,
+.compare-grid > *,
+.ipv6-grid > *,
+.command-grid > *,
+.guide-stack > *,
+.faq-list > *,
+.install-steps > li,
+.download-box,
+.status-strip {
+  min-width: 0;
+}
 
 .command-grid article pre { margin-top: 0.7rem; }
 .faq-list {

@@ -36,7 +36,6 @@ while (($#)); do
     esac
 done
 
-[[ "$(uname -s)" == "Darwin" ]] || { printf 'This builder produces Darwin binaries; run it on macOS or use GOOS=darwin manually.\n' >&2; exit 1; }
 command -v go >/dev/null 2>&1 || { printf 'Go is required: brew install go\n' >&2; exit 1; }
 command -v git >/dev/null 2>&1 || { printf 'Git is required: xcode-select --install or brew install git\n' >&2; exit 1; }
 [[ -f "$PATCH" ]] || { printf 'Missing patch: %s\n' "$PATCH" >&2; exit 1; }

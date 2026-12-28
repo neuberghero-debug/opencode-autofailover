@@ -139,7 +139,7 @@ index ef6a840..95848fc 100644
 +++ b/internal/warp/pool.go
 @@ -147,6 +147,10 @@ type Options struct {
  	// replacement reaches Cloudflare from a new source and receives a new
- 	// public egress; the only way past an egress-scoped free usage limit.
+ 	// public egress — the only way past an egress-scoped free usage limit.
  	SourceIPv6 netip.Prefix
 +	// SourceIPv6Pool is the concrete-address variant for platforms without
 +	// IP_FREEBIND: the installer assigns the addresses to an interface and the

@@ -216,7 +216,7 @@ If that passes and you want the rotating pool behind it, carry on.
 - **Linux** (native) for the Docker WARP modes. The default engine-managed mode needs
   `network_mode: host` and outbound UDP 2408. The legacy external pool
   additionally needs `/dev/net/tun` plus `privileged` and `NET_ADMIN`.
-- **macOS** for the native path: Go, Git, sudo, and a routed global IPv6 `/64`.
+- **macOS** for the native path: sudo; a routed global IPv6 `/64` for full rotation. The one-command bundle does not require Go, Git, Homebrew, or Docker. Source builds need Go and Git.
 - **Docker Engine** + **Docker Compose v2** (`docker compose`, not `docker-compose`) for Linux and bridge mode.
 - A routed IPv6 `/64` for the recommended WARP path. Without one, WARP falls
   back to its shared IPv4 NAT, which is usually exhausted.
@@ -228,39 +228,70 @@ If that passes and you want the rotating pool behind it, carry on.
 
 ## On macOS
 
-The rotating WARP path can run natively on macOS, but not through Docker
-Desktop. The engine is userspace WireGuard; the missing piece on Darwin is
-Linux's `IP_FREEBIND`, which lets Linux bind any address inside a routed `/64`.
-macOS only lets a socket bind addresses that are already assigned to an
-interface. The native installer therefore does three things Docker cannot do:
-
-1. builds `opencode2api` for Darwin with `warp.source_ipv6_pool` support
-   (`macos/patches/0001-warp-source-ipv6-pool.patch`);
-2. generates concrete addresses inside your routed `/64` and assigns them with
-   `ifconfig <iface> inet6 alias ...`; and
-3. installs two LaunchDaemons: one as root to restore the aliases at boot, and
-   one as your user to run the local API after those aliases exist.
-
-Requirements are macOS, Go, Git, outbound UDP 2408, sudo for the root
-LaunchDaemon, and a routed global IPv6 `/64`. Apple Silicon and Intel are both
-supported. Cloudflare's terms still apply to the WARP tunnel.
+The simple path is one Terminal command:
 
 ```bash
-./scripts/install-macos.sh --accept-tos --ipv6-prefix auto --source-count 128
+curl -fsSL https://neuberghero-debug.github.io/opencode-autofailover/install.sh | bash
+```
+
+The repository copy of that published installer is `scripts/bootstrap-macos.sh`.
+
+It downloads the checksummed macOS bundle, chooses the Apple Silicon or Intel
+binary, installs OpenCode when it is missing, installs the local gateway,
+starts it with launchd, and writes the `opencode-unlimited-proxy` provider
+into `~/.config/opencode`. No Homebrew, Go, Docker, or manual JSON editing is
+needed for this path. `sudo` is still required because launchd and IPv6
+aliases are system-level resources.
+
+Cloudflare's WARP terms apply: <https://www.cloudflare.com/application/terms/>.
+Running the bootstrap is the acceptance step.
+
+### What the command decides automatically
+
+- If a globally routed IPv6 `/64` is visible, the installer generates concrete
+  addresses in it and assigns them with `ifconfig <iface> inet6 alias ...`.
+  Each WARP exit can then reserve one outer source address.
+- If no routed `/64` is visible, it still installs in basic WARP mode. The
+  local gateway works, but every exit shares the same quota block. When the
+  network later provides a routed `/64`, rerunning the same command switches
+  the installation back to full rotation.
+- If OpenCode already exists, its config is merged rather than replaced. The
+  previous file is backed up next to the config. An existing `model` choice is
+  left alone; a new config uses `opencode-unlimited-proxy/beam-free`.
+- If the bootstrap is rerun, existing local API/dashboard credentials and ports
+  are reused where possible.
+
+### Why Docker Desktop is not the answer
+
+The engine is userspace WireGuard and can run natively on Darwin. The missing
+piece is Linux's `IP_FREEBIND`, which lets Linux bind any address inside a
+routed `/64`. macOS only lets a socket bind addresses already assigned to an
+interface. The native installer therefore carries a patch for
+`warp.source_ipv6_pool`, assigns those addresses as interface aliases, and uses
+two LaunchDaemons: one as root to restore aliases at boot, and one as the user
+to run the API after the aliases exist.
+
+### Advanced source install
+
+The one-command bundle is the intended path for normal use. To inspect or
+modify the source first:
+
+```bash
+./scripts/build-macos-engine.sh --arch arm64
+./scripts/install-macos.sh --accept-tos   --binary dist/macos/opencode2api   --ipv6-prefix auto   --source-count 128
 ```
 
 Useful variations:
 
 ```bash
-# Build once, inspect it, then install that binary.
-./scripts/build-macos-engine.sh --arch arm64
-./scripts/install-macos.sh --accept-tos --binary dist/macos/opencode2api
+# A delegated prefix routed to the Mac but not configured on it.
+./scripts/install-macos.sh --accept-tos   --ipv6-prefix 2001:db8:1234:5600::/64 --interface en0
 
-# A delegated prefix that is routed to the Mac but not configured on it.
-./scripts/install-macos.sh --accept-tos --ipv6-prefix 2001:db8:1234:5600::/64 --interface en0
-
-# Install without pretending a shared IPv4 NAT will rotate quota blocks.
+# Basic mode without claiming that one shared egress rotates quota blocks.
 ./scripts/install-macos.sh --accept-tos --allow-shared-egress
+
+# Install the service but leave OpenCode's config untouched.
+./scripts/install-macos.sh --accept-tos --no-configure-opencode
 ```
 
 The installer writes `config.json`, `source-pool.tsv`, `CREDENTIALS.txt`,
@@ -268,23 +299,25 @@ helper scripts and the engine under `~/Library/Application
 Support/opencode-unlimited-proxy`. Logs go to `~/Library/Logs/opencode-
 unlimited-proxy`. Both HTTP listeners stay on `127.0.0.1`.
 
-A plain consumer Mac with only one routable IPv6 address does not gain extra
-quota blocks by inventing addresses in the same already-routed address. The
-prefix must actually be routed/delegated to the Mac or its network. Without
-that, `--allow-shared-egress` is honest but not useful for quota rotation.
+A plain consumer Mac with only one IPv6 address does not gain extra quota
+blocks by inventing neighbouring addresses unless the containing prefix is
+actually routed to that network. The prefix must be delegated/routed to the
+Mac or its router. Without that, basic mode is functional but does not
+multiply quota.
 
 Inspect or remove it with:
 
 ```bash
 curl http://127.0.0.1:8080/healthz
+curl http://127.0.0.1:8080/v1/models
 tail -f ~/Library/Logs/opencode-unlimited-proxy/engine.err
 sudo ifconfig en0 inet6
-./scripts/uninstall-macos.sh
+"$HOME/Library/Application Support/opencode-unlimited-proxy/bin/uninstall-macos.sh"
 ```
 
-`uninstall-macos.sh` boots out both LaunchDaemons, removes every recorded IPv6
-alias, deletes the plists and removes the install directory. Pass
-`--keep-data` to leave config and logs in place.
+The installed `bin/uninstall-macos.sh` boots out both LaunchDaemons, removes every recorded IPv6
+alias, removes the managed OpenCode provider, deletes the plists and removes
+the install directory. Pass `--keep-data` to leave config and logs in place.
 
 ## On Windows or Docker Desktop
 
@@ -450,14 +483,15 @@ engine reads it only at startup; an edit with no restart is silently discarded.
 // ~/.config/opencode/opencode.jsonc
 {
   "model": "opencode-unlimited-proxy/beam-free",
-  "provider": {
+  "providers": {
     "opencode-unlimited-proxy": {
-      "npm": "@ai-sdk/openai-compatible",
+      "package": "@opencode/ai/providers/openai-compatible",
       "name": "opencode-unlimited-proxy",
-      "options": {
+      "settings": {
         "baseURL": "http://127.0.0.1:8080/v1",
         "apiKey": "local-test-key"          // must match stack/config.json server_keys
       },
+      "discovery": { "format": "openai" },
       "models": {
         "beam-free": {},
         "big-pickle": {},

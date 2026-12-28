@@ -17,6 +17,9 @@ done
 [[ "$(uname -s)" == "Darwin" ]] || { printf 'run this on macOS\n' >&2; exit 1; }
 sudo launchctl bootout system "/Library/LaunchDaemons/$ENGINE_LABEL.plist" 2>/dev/null || true
 sudo launchctl bootout system "/Library/LaunchDaemons/$POOL_LABEL.plist" 2>/dev/null || true
+if [[ -x "$PREFIX/bin/opencode-configure" ]]; then
+    "$PREFIX/bin/opencode-configure" -remove 2>/dev/null || printf 'warning: OpenCode provider entry could not be removed\n' >&2
+fi
 if [[ -x "$PREFIX/bin/ipv6-pool.sh" && -f "$PREFIX/source-pool.tsv" ]]; then
     sudo "$PREFIX/bin/ipv6-pool.sh" remove "$PREFIX/source-pool.tsv"
 fi
