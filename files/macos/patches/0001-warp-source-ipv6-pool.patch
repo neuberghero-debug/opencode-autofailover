@@ -1,0 +1,273 @@
+diff --git a/internal/config/config.go b/internal/config/config.go
+index afe5125..20873b2 100644
+--- a/internal/config/config.go
++++ b/internal/config/config.go
+@@ -81,6 +81,10 @@ type WarpConfig struct {
+ 	// replacement exit a new public egress; without it, exits share one
+ 	// address and an egress-scoped free quota stays exhausted.
+ 	SourceIPv6 string `json:"source_ipv6,omitempty"`
++	// SourceIPv6Pool is the macOS-friendly form of the same idea: concrete
++	// addresses that are already assigned to an interface. Darwin has no
++	// IP_FREEBIND equivalent, so each bindable address has to be listed.
++	SourceIPv6Pool []string `json:"source_ipv6_pool,omitempty"`
+ }
+ 
+ // Normalize fills the defaults and canonicalizes the stack name.
+@@ -100,6 +104,9 @@ func (w *WarpConfig) Normalize() error {
+ 		return errors.New("warp.pool_size must be between 1 and 32")
+ 	}
+ 	w.SourceIPv6 = strings.TrimSpace(w.SourceIPv6)
++	if w.SourceIPv6 != "" && len(w.SourceIPv6Pool) != 0 {
++		return errors.New("warp.source_ipv6 and warp.source_ipv6_pool are mutually exclusive")
++	}
+ 	if w.SourceIPv6 != "" {
+ 		prefix, err := netip.ParsePrefix(w.SourceIPv6)
+ 		if err != nil || !prefix.Addr().Is6() || prefix.Addr().Is4In6() {
+@@ -113,6 +120,28 @@ func (w *WarpConfig) Normalize() error {
+ 		}
+ 		w.SourceIPv6 = prefix.Masked().String()
+ 	}
++	if len(w.SourceIPv6Pool) != 0 {
++		if stack != warp.StackIPv6 {
++			return errors.New("warp.source_ipv6_pool requires warp.stack to be \"ipv6\"; an IPv4 stack cannot present an IPv6 egress")
++		}
++		if len(w.SourceIPv6Pool) > 512 {
++			return errors.New("warp.source_ipv6_pool must contain at most 512 addresses")
++		}
++		seen := make(map[string]bool, len(w.SourceIPv6Pool))
++		pool := make([]string, 0, len(w.SourceIPv6Pool))
++		for _, raw := range w.SourceIPv6Pool {
++			addr, err := netip.ParseAddr(strings.TrimSpace(raw))
++			if err != nil || !addr.Is6() || addr.Is4In6() {
++				return fmt.Errorf("warp.source_ipv6_pool: %q is not an IPv6 address", raw)
++			}
++			addr = addr.Unmap()
++			if !seen[addr.String()] {
++				seen[addr.String()] = true
++				pool = append(pool, addr.String())
++			}
++		}
++		w.SourceIPv6Pool = pool
++	}
+ 	return nil
+ }
+ 
+diff --git a/internal/gateway/runtime.go b/internal/gateway/runtime.go
+index 1c68bc5..38ca813 100644
+--- a/internal/gateway/runtime.go
++++ b/internal/gateway/runtime.go
+@@ -225,7 +225,7 @@ func (m *RuntimeController) selectWARP(cfg config.Config) (*warp.Pool, string, b
+ 	if !cfg.Warp.Enabled {
+ 		return nil, "", false, nil
+ 	}
+-	key := fmt.Sprintf("%d|%s|%s", cfg.Warp.PoolSize, cfg.Warp.Stack, cfg.Warp.SourceIPv6)
++	key := fmt.Sprintf("%d|%s|%s|%v", cfg.Warp.PoolSize, cfg.Warp.Stack, cfg.Warp.SourceIPv6, cfg.Warp.SourceIPv6Pool)
+ 	if m.warpPool != nil && m.warpKey == key {
+ 		return m.warpPool, key, false, nil
+ 	}
+@@ -237,6 +237,14 @@ func (m *RuntimeController) selectWARP(cfg config.Config) (*warp.Pool, string, b
+ 		}
+ 		source = prefix.Masked()
+ 	}
++	sourcePool := make([]netip.Addr, 0, len(cfg.Warp.SourceIPv6Pool))
++	for _, raw := range cfg.Warp.SourceIPv6Pool {
++		addr, err := netip.ParseAddr(raw)
++		if err != nil {
++			return nil, "", false, fmt.Errorf("initialize WARP egress: warp.source_ipv6_pool: %w", err)
++		}
++		sourcePool = append(sourcePool, addr.Unmap())
++	}
+ 	timeout := time.Duration(cfg.Retry.TimeoutSeconds) * time.Second
+ 	if timeout <= 0 || timeout > 2*time.Minute {
+ 		timeout = 2 * time.Minute
+@@ -250,7 +258,7 @@ func (m *RuntimeController) selectWARP(cfg config.Config) (*warp.Pool, string, b
+ 	}
+ 	ctx, cancel := context.WithTimeout(m.root, timeout)
+ 	defer cancel()
+-	pool, err := warp.NewWithOptions(ctx, m.logger, warp.Options{Size: cfg.Warp.PoolSize, Stack: warp.Stack(cfg.Warp.Stack), SourceIPv6: source})
++	pool, err := warp.NewWithOptions(ctx, m.logger, warp.Options{Size: cfg.Warp.PoolSize, Stack: warp.Stack(cfg.Warp.Stack), SourceIPv6: source, SourceIPv6Pool: sourcePool})
+ 	if err != nil {
+ 		return nil, "", false, fmt.Errorf("initialize WARP egress: %w", err)
+ 	}
+diff --git a/internal/warp/exit.go b/internal/warp/exit.go
+index 9f65ea0..e81e1d4 100644
+--- a/internal/warp/exit.go
++++ b/internal/warp/exit.go
+@@ -60,17 +60,18 @@ func ParseStack(value string) (Stack, error) {
+ }
+ 
+ type exit struct {
+-	id        string
+-	egress    netip.Addr
+-	stack     Stack
+-	device    *device.Device
+-	network   *netstack.Net
+-	mu        sync.Mutex
+-	refs      int
+-	retired   bool
+-	closed    bool
+-	penalized bool
+-	closeOnce sync.Once
++	id            string
++	egress        netip.Addr
++	stack         Stack
++	device        *device.Device
++	network       *netstack.Net
++	mu            sync.Mutex
++	refs          int
++	retired       bool
++	closed        bool
++	penalized     bool
++	releaseSource func()
++	closeOnce     sync.Once
+ }
+ 
+ func newExit(ctx context.Context, reg registration) (*exit, error) {
+@@ -416,6 +417,9 @@ func (e *exit) close() {
+ 			e.device.Close()
+ 			<-e.device.Wait()
+ 		}
++		if e.releaseSource != nil {
++			e.releaseSource()
++		}
+ 	})
+ }
+ 
+diff --git a/internal/warp/pool.go b/internal/warp/pool.go
+index ef6a840..95848fc 100644
+--- a/internal/warp/pool.go
++++ b/internal/warp/pool.go
+@@ -147,6 +147,10 @@ type Options struct {
+ 	// replacement reaches Cloudflare from a new source and receives a new
+ 	// public egress; the only way past an egress-scoped free usage limit.
+ 	SourceIPv6 netip.Prefix
++	// SourceIPv6Pool is the concrete-address variant for platforms without
++	// IP_FREEBIND: the installer assigns the addresses to an interface and the
++	// pool lends one to each exit until that exit closes.
++	SourceIPv6Pool []netip.Addr
+ }
+ 
+ // NewWithOptions creates a WARP pool whose exits use the selected IP stack and,
+@@ -156,27 +160,58 @@ func NewWithOptions(ctx context.Context, log *slog.Logger, opts Options) (*Pool,
+ 	if err != nil {
+ 		return nil, err
+ 	}
++	if opts.SourceIPv6.IsValid() && len(opts.SourceIPv6Pool) != 0 {
++		return nil, errors.New("WARP outer source prefix and source address pool are mutually exclusive")
++	}
+ 	if opts.SourceIPv6.IsValid() && (!opts.SourceIPv6.Addr().Is6() || opts.SourceIPv6.Bits() > 64) {
+ 		return nil, fmt.Errorf("WARP outer source must be an IPv6 prefix of /64 or shorter, got %s", opts.SourceIPv6)
+ 	}
++	for _, addr := range opts.SourceIPv6Pool {
++		if !addr.Unmap().Is6() || addr.Is4In6() {
++			return nil, fmt.Errorf("WARP outer source pool address %s is not IPv6", addr)
++		}
++	}
+ 	size := opts.Size
+ 	if size <= 0 {
+ 		size = DefaultPoolSize
+ 	}
+ 	r := newRegistrar()
++	sources := newSourcePool(opts.SourceIPv6Pool)
+ 	pool, err := newPool(ctx, slogLogger{log: log}, size, func(ctx context.Context) (*exit, error) {
++		var source netip.Addr
++		var releaseSource func()
++		if sources != nil {
++			var err error
++			source, releaseSource, err = sources.take()
++			if err != nil {
++				return nil, err
++			}
++		}
+ 		reg, err := r.register(ctx)
+ 		if err != nil {
++			if releaseSource != nil {
++				releaseSource()
++			}
+ 			return nil, err
+ 		}
+-		var source netip.Addr
+-		if opts.SourceIPv6.IsValid() {
++		if !source.IsValid() && opts.SourceIPv6.IsValid() {
+ 			source, err = randomSource(opts.SourceIPv6)
+ 			if err != nil {
++				if releaseSource != nil {
++					releaseSource()
++				}
+ 				return nil, err
+ 			}
+ 		}
+-		return newExitWithStack(ctx, reg, normalized, source)
++		candidate, err := newExitWithStack(ctx, reg, normalized, source)
++		if err != nil {
++			if releaseSource != nil {
++				releaseSource()
++			}
++			return nil, err
++		}
++		candidate.releaseSource = releaseSource
++		return candidate, nil
+ 	})
+ 	if err != nil {
+ 		return nil, err
+diff --git a/internal/warp/source_pool.go b/internal/warp/source_pool.go
+new file mode 100644
+index 0000000..7e72392
+--- /dev/null
++++ b/internal/warp/source_pool.go
+@@ -0,0 +1,55 @@
++package warp
++
++import (
++	"errors"
++	"net/netip"
++	"sync"
++)
++
++// sourcePool hands each exit one configured outer source address. Darwin has
++// no IP_FREEBIND equivalent, so the address has to exist on the interface and
++// cannot be drawn from an entire routed prefix.
++type sourcePool struct {
++	mu   sync.Mutex
++	free []netip.Addr
++}
++
++func newSourcePool(addresses []netip.Addr) *sourcePool {
++	if len(addresses) == 0 {
++		return nil
++	}
++	free := make([]netip.Addr, 0, len(addresses))
++	seen := make(map[string]bool, len(addresses))
++	for _, addr := range addresses {
++		addr = addr.Unmap()
++		if addr.Is6() && !addr.Is4In6() && !seen[addr.String()] {
++			seen[addr.String()] = true
++			free = append(free, addr)
++		}
++	}
++	if len(free) == 0 {
++		return nil
++	}
++	return &sourcePool{free: free}
++}
++
++func (p *sourcePool) take() (netip.Addr, func(), error) {
++	p.mu.Lock()
++	if len(p.free) == 0 {
++		p.mu.Unlock()
++		return netip.Addr{}, nil, errors.New("all configured WARP outer source addresses are in use")
++	}
++	addr := p.free[len(p.free)-1]
++	p.free = p.free[:len(p.free)-1]
++	p.mu.Unlock()
++
++	var once sync.Once
++	release := func() {
++		once.Do(func() {
++			p.mu.Lock()
++			p.free = append(p.free, addr)
++			p.mu.Unlock()
++		})
++	}
++	return addr, release, nil
++}

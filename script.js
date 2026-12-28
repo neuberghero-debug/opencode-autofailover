@@ -18,7 +18,9 @@ document.querySelectorAll('pre').forEach((pre) => {
       selection.addRange(range);
       button.textContent = 'Selected';
     }
-    window.setTimeout(() => { button.textContent = 'Copy'; }, 1600);
+    window.setTimeout(() => {
+      button.textContent = 'Copy';
+    }, 1600);
   });
   pre.appendChild(button);
 });

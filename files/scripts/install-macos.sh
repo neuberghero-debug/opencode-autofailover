@@ -1,183 +1,224 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-LABEL="ai.opencode.autofailover"
-ROOT="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-PREFIX="$HOME/Library/Application Support/opencode-autofailover"
-CONFIG_DIR="$HOME/.config/opencode-autofailover"
-PORT="8787"
-PROVIDER_ID="autofailover"
-DEFAULT_ALIAS="auto"
-LOCAL_KEY="local"
-INSTALL_LAUNCHD=1
-CONFIGURE_OPENCODE=1
-SET_DEFAULT=1
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+APP_NAME="opencode-unlimited-proxy"
+PREFIX="$HOME/Library/Application Support/$APP_NAME"
+LOG_DIR="$HOME/Library/Logs/$APP_NAME"
+POOL_LABEL="org.opencodeunlimited.proxy.ipv6-pool"
+ENGINE_LABEL="org.opencodeunlimited.proxy.engine"
+POOL_PLIST="/Library/LaunchDaemons/$POOL_LABEL.plist"
+ENGINE_PLIST="/Library/LaunchDaemons/$ENGINE_LABEL.plist"
+
+BINARY=""
+SOURCE=""
+API_PORT=8080
+WEBUI_PORT=8081
+WEBUI_USER="admin"
+WEBUI_PASSWORD=""
+API_KEY=""
+POOL_SIZE=4
+SOURCE_COUNT=64
+IPV6_PREFIX="auto"
+IFACE=""
+ALLOW_SHARED=0
+ACCEPT_TOS=0
+NO_START=0
+NO_WEBUI=0
+FORCE=0
 
 usage() {
-  cat <<USAGE
-Usage: $(basename "$0") [options]
+    cat <<'USAGE'
+Usage: scripts/install-macos.sh [options]
 
-Options:
-  --prefix DIR          Install dir (default: ~/Library/Application Support/opencode-autofailover)
-  --config-dir DIR      Config dir (default: ~/.config/opencode-autofailover)
-  --port PORT           Local port (default: 8787)
-  --provider-id ID      OpenCode provider ID (default: autofailover)
-  --alias ALIAS         Default OpenCode model alias (default: auto)
-  --local-key KEY       Key OpenCode sends to the local proxy (default: local)
-  --no-launchd          Do not install/start the LaunchAgent
-  --no-opencode-config  Do not merge the provider into OpenCode config
-  --no-default          Do not change OpenCode's default model
+Native macOS install. Builds a patched opencode2api binary, writes config.json,
+assigns IPv6 aliases as root through launchd, and runs the engine as the user.
+
+  --binary PATH         Use a prebuilt patched Darwin binary
+  --source DIR          Build from an existing opencode2api checkout
+  --prefix DIR          Install root (default: ~/Library/Application Support/...)
+  --api-port PORT       API port on 127.0.0.1 (default: 8080)
+  --webui-port PORT     Dashboard port on 127.0.0.1 (default: 8081)
+  --webui-user USER     Dashboard username (default: admin)
+  --api-key KEY         Explicit API key (default: generated)
+  --webui-password PW   Explicit dashboard password (default: generated)
+  --pool-size N         Warm WARP exits (1-32, default: 4)
+  --source-count N      IPv6 aliases to assign (1-512, default: 64)
+  --ipv6-prefix PREFIX  Routed /64, or auto (default: auto)
+  --interface IFACE     Interface for aliases (default: IPv6 default route)
+  --allow-shared-egress Continue without a routed /64; WARP works but does not rotate blocks
+  --accept-tos          Required: accept Cloudflare's terms
+  --no-webui            Disable the dashboard
+  --no-start            Install but do not bootstrap/start services
+  --force               Replace an existing install at --prefix
   -h, --help            Show this help
-
-Provider secrets are read from the current environment when available:
-  OPENAI_API_KEY, OPENROUTER_API_KEY, GEMINI_API_KEY
 USAGE
 }
 
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    --prefix) PREFIX="$2"; shift 2 ;;
-    --config-dir) CONFIG_DIR="$2"; shift 2 ;;
-    --port) PORT="$2"; shift 2 ;;
-    --provider-id) PROVIDER_ID="$2"; shift 2 ;;
-    --alias) DEFAULT_ALIAS="$2"; shift 2 ;;
-    --local-key) LOCAL_KEY="$2"; shift 2 ;;
-    --no-launchd) INSTALL_LAUNCHD=0; shift ;;
-    --no-opencode-config) CONFIGURE_OPENCODE=0; shift ;;
-    --no-default) SET_DEFAULT=0; shift ;;
-    -h|--help) usage; exit 0 ;;
-    *) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
-  esac
+while (($#)); do
+    case "$1" in
+        --binary) BINARY="${2:?missing PATH}"; shift 2 ;;
+        --source) SOURCE="${2:?missing DIR}"; shift 2 ;;
+        --prefix) PREFIX="${2:?missing DIR}"; shift 2 ;;
+        --api-port) API_PORT="${2:?missing PORT}"; shift 2 ;;
+        --webui-port) WEBUI_PORT="${2:?missing PORT}"; shift 2 ;;
+        --webui-user) WEBUI_USER="${2:?missing USER}"; shift 2 ;;
+        --api-key) API_KEY="${2:?missing KEY}"; shift 2 ;;
+        --webui-password) WEBUI_PASSWORD="${2:?missing PW}"; shift 2 ;;
+        --pool-size) POOL_SIZE="${2:?missing N}"; shift 2 ;;
+        --source-count) SOURCE_COUNT="${2:?missing N}"; shift 2 ;;
+        --ipv6-prefix) IPV6_PREFIX="${2:?missing PREFIX}"; shift 2 ;;
+        --interface) IFACE="${2:?missing IFACE}"; shift 2 ;;
+        --allow-shared-egress) ALLOW_SHARED=1; shift ;;
+        --accept-tos) ACCEPT_TOS=1; shift ;;
+        --no-webui) NO_WEBUI=1; shift ;;
+        --no-start) NO_START=1; shift ;;
+        --force) FORCE=1; shift ;;
+        -h|--help) usage; exit 0 ;;
+        *) printf 'unknown option: %s\n' "$1" >&2; usage >&2; exit 2 ;;
+    esac
 done
 
+fail() { printf 'install-macos: %s\n' "$*" >&2; exit 1; }
+info() { printf '==> %s\n' "$*"; }
+escape_sed() { printf '%s' "$1" | sed 's/[\\&|]/\\&/g'; }
 
-xml_escape() {
-  printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'
-}
+[[ "$(uname -s)" == "Darwin" ]] || fail "run this on macOS; Linux uses scripts/setup.sh"
+((ACCEPT_TOS)) || fail "read https://www.cloudflare.com/application/terms/ and pass --accept-tos"
+[[ "$API_PORT" =~ ^[0-9]+$ && "$WEBUI_PORT" =~ ^[0-9]+$ ]] || fail "ports must be numeric"
+((API_PORT > 0 && API_PORT < 65536 && WEBUI_PORT > 0 && WEBUI_PORT < 65536)) || fail "ports must be 1-65535"
+[[ "$POOL_SIZE" =~ ^[0-9]+$ ]] && ((POOL_SIZE >= 1 && POOL_SIZE <= 32)) || fail "pool-size must be 1-32"
+[[ "$SOURCE_COUNT" =~ ^[0-9]+$ ]] && ((SOURCE_COUNT >= 1 && SOURCE_COUNT <= 512)) || fail "source-count must be 1-512"
+[[ "$WEBUI_USER" =~ ^[A-Za-z0-9._-]{1,64}$ ]] || fail "webui-user may contain letters, digits, dot, underscore and dash"
 
-if [[ "$(uname -s)" != "Darwin" ]]; then
-  echo "This installer is for macOS only." >&2
-  exit 1
+if [[ -e "$PREFIX" && "$FORCE" != 1 ]]; then
+    fail "$PREFIX exists; pass --force to replace it (service data is not migrated)"
 fi
 
-NODE_BIN="$(command -v node || true)"
-if [[ -z "$NODE_BIN" ]]; then
-  echo "Node.js >= 22.5 is required. Install it first, e.g. 'brew install node'." >&2
-  exit 1
+if [[ -z "$BINARY" && -x "$ROOT/dist/macos/opencode2api" ]]; then
+    BINARY="$ROOT/dist/macos/opencode2api"
 fi
-if ! "$NODE_BIN" -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>22||(a===22&&b>=5)?0:1)'; then
-  echo "Node.js >= 22.5 is required; found $("$NODE_BIN" --version)." >&2
-  exit 1
+if [[ -z "$BINARY" ]]; then
+    info "Building patched opencode2api for macOS"
+    args=(--output "$ROOT/dist/macos")
+    [[ -n "$SOURCE" ]] && args+=(--source "$SOURCE")
+    "$ROOT/scripts/build-macos-engine.sh" "${args[@]}"
+    BINARY="$ROOT/dist/macos/opencode2api"
+fi
+[[ -x "$BINARY" ]] || fail "binary not found or not executable: $BINARY"
+file "$BINARY" | grep -q 'Mach-O' || fail "$BINARY is not a macOS binary"
+
+if [[ "$IPV6_PREFIX" == "auto" ]]; then
+    detected="$("$ROOT/macos/helpers/ipv6-pool.sh" detect || true)"
+    if [[ -n "$detected" ]]; then
+        IFACE="${detected%%$'\t'*}"
+        IPV6_PREFIX="${detected#*$'\t'}"
+        info "Detected IPv6 prefix $IPV6_PREFIX on $IFACE"
+    else
+        IPV6_PREFIX=""
+    fi
+fi
+if [[ -n "$IPV6_PREFIX" && -z "$IFACE" ]]; then
+    IFACE="$(route -n get -inet6 default 2>/dev/null | awk '/interface:/{print $2; exit}')"
+fi
+if [[ -z "$IPV6_PREFIX" && "$ALLOW_SHARED" != 1 ]]; then
+    fail "no routed global /64 detected. Pass --ipv6-prefix 2001:db8:...::/64, or --allow-shared-egress for non-rotating WARP"
+fi
+[[ -n "$IFACE" ]] || IFACE="$(route -n get default 2>/dev/null | awk '/interface:/{print $2; exit}')"
+[[ -n "$IFACE" ]] || fail "cannot determine a network interface; pass --interface"
+
+if [[ -z "$API_KEY" ]]; then API_KEY="sk-$(openssl rand -hex 16)"; fi
+if [[ -z "$WEBUI_PASSWORD" ]]; then WEBUI_PASSWORD="$(openssl rand -hex 12)"; fi
+[[ "$API_KEY" =~ ^[A-Za-z0-9._~:-]{8,128}$ ]] || fail "api-key must be 8-128 chars using letters, digits, dot, underscore, tilde, colon or dash"
+[[ "$WEBUI_PASSWORD" =~ ^[A-Za-z0-9._~:-]{10,128}$ ]] || fail "webui-password must be 10-128 chars using letters, digits, dot, underscore, tilde, colon or dash"
+
+info "Installing under $PREFIX"
+mkdir -p "$PREFIX/bin" "$LOG_DIR"
+chmod 700 "$PREFIX"
+install -m 0755 "$BINARY" "$PREFIX/bin/opencode2api"
+install -m 0755 "$ROOT/macos/helpers/ipv6-pool.sh" "$PREFIX/bin/ipv6-pool.sh"
+install -m 0755 "$ROOT/macos/helpers/run-engine.sh" "$PREFIX/bin/run-engine.sh"
+sed -i '' "s|__ROOT__|$(escape_sed "$PREFIX")|" "$PREFIX/bin/run-engine.sh"
+xattr -d com.apple.quarantine "$PREFIX/bin/opencode2api" 2>/dev/null || true
+
+source_json=""
+if [[ -n "$IPV6_PREFIX" ]]; then
+    "$ROOT/macos/helpers/ipv6-pool.sh" render "$IFACE" "$IPV6_PREFIX" "$SOURCE_COUNT" > "$PREFIX/source-pool.tsv"
+    while IFS=$'\t' read -r _ addr _; do
+        [[ -n "$addr" ]] || continue
+        [[ -n "$source_json" ]] && source_json+=", "
+        source_json+="\"$addr\""
+    done < "$PREFIX/source-pool.tsv"
+else
+    : > "$PREFIX/source-pool.tsv"
+    printf 'WARNING: shared-egress fallback installed; WARP will run, but all exits share one quota block.\n' >&2
 fi
 
-CONFIG_FILE="$CONFIG_DIR/config.jsonc"
-SECRETS_FILE="$CONFIG_DIR/secrets.env"
-PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
-LOG_DIR="$PREFIX/logs"
+webui_enabled=true
+((NO_WEBUI)) && webui_enabled=false
+sed \
+    -e "s|__API_PORT__|$API_PORT|g" \
+    -e "s|__WEBUI_PORT__|$WEBUI_PORT|g" \
+    -e "s|__WEBUI_ENABLED__|$webui_enabled|g" \
+    -e "s|__POOL_SIZE__|$POOL_SIZE|g" \
+    -e "s|__SOURCE_IPV6_POOL__|$source_json|" \
+    -e "s|__API_KEY__|$(escape_sed "$API_KEY")|" \
+    -e "s|__WEBUI_USER__|$(escape_sed "$WEBUI_USER")|" \
+    -e "s|__WEBUI_PASSWORD__|$(escape_sed "$WEBUI_PASSWORD")|" \
+    "$ROOT/macos/config.json.template" > "$PREFIX/config.json"
+chmod 600 "$PREFIX/config.json"
 
-install -d -m 700 "$PREFIX" "$PREFIX/src" "$PREFIX/bin" "$LOG_DIR" "$CONFIG_DIR" "$HOME/.local/bin" "$HOME/Library/LaunchAgents"
-install -m 600 "$ROOT"/src/*.mjs "$PREFIX/src/"
-install -m 600 "$ROOT/config.example.jsonc" "$PREFIX/config.example.jsonc"
-install -m 600 "$ROOT/package.json" "$PREFIX/package.json"
-install -m 700 "$ROOT/bin/opencode-autofailover" "$PREFIX/bin/opencode-autofailover"
+for pair in "pool:$POOL_PLIST" "engine:$ENGINE_PLIST"; do
+    kind="${pair%%:*}"; dest="${pair#*:}"
+    template="$ROOT/macos/launchd/$kind.plist.template"
+    tmp="$PREFIX/$kind.plist"
+    sed \
+        -e "s|__POOL_LABEL__|$POOL_LABEL|" \
+        -e "s|__ENGINE_LABEL__|$ENGINE_LABEL|" \
+        -e "s|__ROOT__|$(escape_sed "$PREFIX")|g" \
+        -e "s|__LOG_DIR__|$(escape_sed "$LOG_DIR")|g" \
+        -e "s|__USER__|$(escape_sed "$USER")|" \
+        "$template" > "$tmp"
+    sudo install -m 0644 "$tmp" "$dest"
+    rm -f "$tmp"
+done
 
-cat > "$HOME/.local/bin/opencode-autofailover" <<SHIM
-#!/usr/bin/env sh
-exec "$NODE_BIN" "$PREFIX/src/cli.mjs" "\$@"
-SHIM
-chmod 700 "$HOME/.local/bin/opencode-autofailover"
-
-if [[ ! -f "$CONFIG_FILE" ]]; then
-  install -m 600 "$ROOT/config.example.jsonc" "$CONFIG_FILE"
-  echo "Created $CONFIG_FILE"
+info "Applying IPv6 aliases and starting launchd services"
+sudo "$PREFIX/bin/ipv6-pool.sh" apply "$PREFIX/source-pool.tsv"
+sudo launchctl bootout system "$POOL_PLIST" 2>/dev/null || true
+sudo launchctl bootout system "$ENGINE_PLIST" 2>/dev/null || true
+if [[ "$NO_START" != 1 ]]; then
+    sudo launchctl bootstrap system "$POOL_PLIST"
+    sudo launchctl bootstrap system "$ENGINE_PLIST"
 fi
 
-if [[ ! -f "$SECRETS_FILE" ]]; then
-  umask 077
-  {
-    echo "# Provider keys loaded by opencode-autofailover. This file is hot-reloaded."
-    [[ -n "${OPENAI_API_KEY:-}" ]] && printf 'OPENAI_API_KEY=%s\n' "$OPENAI_API_KEY"
-    [[ -n "${OPENROUTER_API_KEY:-}" ]] && printf 'OPENROUTER_API_KEY=%s\n' "$OPENROUTER_API_KEY"
-    [[ -n "${GEMINI_API_KEY:-}" ]] && printf 'GEMINI_API_KEY=%s\n' "$GEMINI_API_KEY"
-    printf 'OPENCODE_AUTOFAILOVER_KEY=%s\n' "$LOCAL_KEY"
-  } > "$SECRETS_FILE"
-  chmod 600 "$SECRETS_FILE"
-  echo "Created $SECRETS_FILE"
-fi
+cat > "$PREFIX/CREDENTIALS.txt" <<CREDS
+API:      http://127.0.0.1:$API_PORT/v1
+API key:  $API_KEY
+WebUI:    http://127.0.0.1:$WEBUI_PORT
+User:     $WEBUI_USER
+Password: $WEBUI_PASSWORD
+CREDS
+chmod 600 "$PREFIX/CREDENTIALS.txt"
 
-if [[ "$CONFIGURE_OPENCODE" -eq 1 ]]; then
-  args=(configure-opencode --url "http://127.0.0.1:$PORT/v1" --key "$LOCAL_KEY" --provider "$PROVIDER_ID" --alias "$DEFAULT_ALIAS" --proxy-config "$CONFIG_FILE")
-  if [[ "$SET_DEFAULT" -eq 0 ]]; then args+=(--no-default); fi
-  if ! "$NODE_BIN" "$PREFIX/src/cli.mjs" "${args[@]}"; then
-    "$NODE_BIN" "$PREFIX/src/cli.mjs" snippet --url "http://127.0.0.1:$PORT/v1" --key "$LOCAL_KEY" --provider "$PROVIDER_ID" --alias "$DEFAULT_ALIAS" --proxy-config "$CONFIG_FILE" > "$CONFIG_DIR/opencode-snippet.json"
-    echo "Could not merge OpenCode config automatically. Snippet written to $CONFIG_DIR/opencode-snippet.json" >&2
-  fi
-fi
-
-if ! [[ "$PORT" =~ ^[0-9]+$ ]] || [[ "$PORT" -lt 1 ]] || [[ "$PORT" -gt 65535 ]]; then
-  echo "Invalid port: $PORT" >&2
-  exit 2
-fi
-
-if [[ "$INSTALL_LAUNCHD" -eq 1 ]]; then
-  NODE_XML="$(xml_escape "$NODE_BIN")"
-  PREFIX_XML="$(xml_escape "$PREFIX")"
-  CONFIG_XML="$(xml_escape "$CONFIG_FILE")"
-  SECRETS_XML="$(xml_escape "$SECRETS_FILE")"
-  LOG_XML="$(xml_escape "$LOG_DIR")"
-  cat > "$PLIST" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>$LABEL</string>
-  <key>ProgramArguments</key>
-  <array>
-    <string>$NODE_XML</string>
-    <string>$PREFIX_XML/src/server.mjs</string>
-    <string>--config</string><string>$CONFIG_XML</string>
-    <string>--secrets</string><string>$SECRETS_XML</string>
-  </array>
-  <key>WorkingDirectory</key><string>$PREFIX_XML</string>
-  <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><true/>
-  <key>ThrottleInterval</key><integer>5</integer>
-  <key>ProcessType</key><string>Background</string>
-  <key>StandardOutPath</key><string>$LOG_XML/stdout.log</string>
-  <key>StandardErrorPath</key><string>$LOG_XML/stderr.log</string>
-</dict>
-</plist>
-PLIST
-  chmod 600 "$PLIST"
-  launchctl bootout "gui/$UID/$LABEL" >/dev/null 2>&1 || true
-  launchctl bootstrap "gui/$UID" "$PLIST"
-  launchctl kickstart -k "gui/$UID/$LABEL"
-
-  healthy=0
-  for _ in $(seq 1 40); do
-    if curl -fsS "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1; then healthy=1; break; fi
-    sleep 0.25
-  done
-  if [[ "$healthy" -ne 1 ]]; then
-    echo "Warning: the service did not answer on port $PORT yet. Check $LOG_DIR/stderr.log" >&2
-  fi
+if [[ "$NO_START" != 1 ]]; then
+    printf 'Waiting for http://127.0.0.1:%s/healthz ...\n' "$API_PORT"
+    for _ in $(seq 1 60); do
+        curl -fsS --max-time 2 "http://127.0.0.1:$API_PORT/healthz" >/dev/null 2>&1 && break
+        sleep 1
+    done
 fi
 
 cat <<DONE
 
-Installed opencode-autofailover.
+Installed: $PREFIX
+API:       http://127.0.0.1:$API_PORT/v1
+API key:   $API_KEY
+WebUI:     http://127.0.0.1:$WEBUI_PORT
+User:      $WEBUI_USER
+Password:  $WEBUI_PASSWORD
 
-Local endpoint:  http://127.0.0.1:$PORT/v1
-OpenCode model:  $PROVIDER_ID/$DEFAULT_ALIAS
-Proxy config:    $CONFIG_FILE
-Provider keys:   $SECRETS_FILE
-Logs:            $LOG_DIR
-LaunchAgent:     $PLIST
-
-Useful commands:
-  ~/.local/bin/opencode-autofailover status
-  launchctl kickstart -k gui/$UID/$LABEL
-  tail -f "$LOG_DIR/stderr.log"
-
-The proxy and config/secrets hot-reload. OpenCode keeps using the fixed local endpoint, so no OpenCode restart is needed when a lane fails over.
+IPv6 pool: ${IPV6_PREFIX:-shared egress} on ${IFACE:-unknown} ($SOURCE_COUNT aliases requested)
+Logs:      $LOG_DIR
+Uninstall: $ROOT/scripts/uninstall-macos.sh
 DONE
