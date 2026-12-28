@@ -1,1 +1,1 @@
-04d4c8b31ca1b39f024bcdc75c84e093548313a6217885eb1582fbb6b6bdeb38  /var/home/julius/repos/devin-mobile/bridge/opencode-autofailover-site/download/opencode-unlimited-proxy-macos-native.zip
+4eac919ca799bbb1866759e7267518fa0cf6fa24da758603ded4cc887b1b2967  opencode-unlimited-proxy-macos-native.zip
