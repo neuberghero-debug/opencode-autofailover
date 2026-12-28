@@ -1,0 +1,2 @@
+62fd96d5b98d60b02c8bca9d50c875383564bbbf87d9a19470d10e4cb044dd13  opencode-autofailover-v0.1.0.zip
+62fd96d5b98d60b02c8bca9d50c875383564bbbf87d9a19470d10e4cb044dd13  opencode-autofailover.zip
