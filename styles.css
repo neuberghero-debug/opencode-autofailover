@@ -78,15 +78,6 @@ button, summary, .button { cursor: pointer; }
   text-decoration: none;
   min-height: 44px;
 }
-.brand-mark {
-  display: grid;
-  place-items: center;
-  width: 2rem;
-  height: 2rem;
-  border: 2px solid var(--ink);
-  border-radius: 50%;
-  color: var(--accent);
-}
 .nav-links {
   display: flex;
   flex-wrap: wrap;
@@ -416,12 +407,9 @@ tbody tr:hover { background: #f4eee2; }
 @media (max-width: 620px) {
   .wrap { width: min(100% - 1.25rem, 1120px); }
   .site-header { position: static; }
-  .nav {
-    align-items: flex-start;
-    flex-direction: column;
-    padding-block: 0.7rem;
-  }
-  .nav-links { justify-content: flex-start; }
+  .nav { padding-block: 0.7rem; }
+  .nav-links { display: none; }
+  .mobile-menu { display: block; }
   .hero { padding-block: 2.4rem 2.8rem; }
   h1 { font-size: clamp(2.7rem, 15vw, 4rem); }
   .hero-actions, .download-box, .download-actions, .footer-inner {
@@ -460,3 +448,50 @@ pre { position: relative; }
   font: 700 0.75rem var(--sans);
 }
 .copy-button:hover { background: var(--ink); color: var(--dark-ink); }
+
+.split > *, .hero > *, .notice > *, .steps > *, .guide-stack > *, .command-grid > *, .faq-list > *, pre {
+  min-width: 0;
+}
+
+.mobile-menu { display: none; }
+.mobile-menu summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding-inline: 0.85rem;
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+  font-weight: 760;
+  list-style: none;
+}
+.mobile-menu summary::-webkit-details-marker { display: none; }
+.mobile-menu { position: relative; }
+.menu-links {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 0.45rem);
+  z-index: 8;
+  display: grid;
+  min-width: 12rem;
+  padding: 0.35rem;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 5px 5px 0 #d9d1c0;
+}
+.menu-links a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding-inline: 0.75rem;
+  border-radius: 7px;
+  color: var(--ink);
+  font-weight: 700;
+  text-decoration: none;
+}
+.menu-links a:hover, .menu-links a:active { background: var(--code-bg); color: var(--ink); }
+
+@media (max-width: 620px) {
+  .nav-links { display: none; }
+  .mobile-menu { display: block; }
+}

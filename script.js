@@ -22,3 +22,9 @@ document.querySelectorAll('pre').forEach((pre) => {
   });
   pre.appendChild(button);
 });
+
+document.querySelectorAll('.menu-links a').forEach((link) => {
+  link.addEventListener('click', () => {
+    link.closest('details')?.removeAttribute('open');
+  });
+});
