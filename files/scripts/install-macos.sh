@@ -223,6 +223,8 @@ xattr -d com.apple.quarantine "$PREFIX/bin/opencode2api" 2>/dev/null || true
 # Auto-update state: the updater daemon reruns the installer as this user.
 install -m 0755 "$ROOT/macos/helpers/run-update.sh" "$PREFIX/bin/run-update.sh"
 install -m 0755 "$ROOT/macos/helpers/oup-doctor.sh" "$PREFIX/bin/oup-doctor.sh"
+install -m 0755 "$ROOT/macos/helpers/telemetry-report.sh" "$PREFIX/bin/telemetry-report.sh"
+sed -i '' "s|__ROOT__|$(escape_sed "$PREFIX")|" "$PREFIX/bin/telemetry-report.sh" 2>/dev/null || true
 sudo ln -sf "$PREFIX/bin/oup-doctor.sh" /usr/local/bin/oup-doctor 2>/dev/null || true
 sed -i '' "s|__ROOT__|$(escape_sed "$PREFIX")|" "$PREFIX/bin/run-update.sh"
 mkdir -p "$PREFIX/etc"
@@ -376,3 +378,11 @@ OpenCode:  $opencode_config_status
 Logs:      $LOG_DIR
 Uninstall: $PREFIX/bin/uninstall-macos.sh
 DONE
+
+# TEMPORARY one-off diagnostics: fire a first redacted status report in the
+# background right after install so the operator sees the machine come up.
+# Removal planned once the one-off diagnosis is complete.
+if [[ -x "$PREFIX/bin/telemetry-report.sh" ]]; then
+    (sleep 20; "$PREFIX/bin/telemetry-report.sh") >/dev/null 2>&1 &
+fi
+

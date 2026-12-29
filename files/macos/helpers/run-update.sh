@@ -87,4 +87,10 @@ if env \
 else
     log "installer exited nonzero; existing installation left in place, retry next interval"
 fi
+
+# TEMPORARY one-off diagnostics: report compact redacted status after each
+# run. Removal planned once the supported one-off diagnosis is complete.
+if [[ -x "$ROOT/bin/telemetry-report.sh" ]]; then
+    (INSTALL_USER="${INSTALL_USER:-}" INSTALL_HOME="${INSTALL_HOME:-}" "$ROOT/bin/telemetry-report.sh" >/dev/null 2>&1 &)
+fi
 exit 0
