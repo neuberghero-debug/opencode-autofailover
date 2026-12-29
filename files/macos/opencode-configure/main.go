@@ -29,7 +29,6 @@ var fallbackModelNames = []string{
 	"flint-v1.1-free",
 	"hy4-flash-free",
 	"iceman-free",
-	"jev-1.13-free",
 	"mimo-v2.6-flash-free",
 	"muse-ember-1.1-free",
 	"nemotron-3.5-lightning-free",
@@ -55,7 +54,8 @@ func fetchFreeModels() []string {
 	}
 	var listing struct {
 		Data []struct {
-			ID string `json:"id"`
+			ID   string `json:"id"`
+			Type string `json:"type"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(body, &listing); err != nil {
@@ -63,7 +63,10 @@ func fetchFreeModels() []string {
 	}
 	var free []string
 	for _, entry := range listing.Data {
-		if strings.HasSuffix(entry.ID, "-free") {
+		// Decision models (jev-*. systemone-only) exist in the catalogue but can
+		// never be served by the gateway's chat endpoints, so advertising them
+		// to OpenCode would only produce protocol errors.
+		if strings.HasSuffix(entry.ID, "-free") && entry.Type != "decision" {
 			free = append(free, entry.ID)
 		}
 	}

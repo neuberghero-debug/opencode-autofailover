@@ -1,0 +1,62 @@
+diff --git a/internal/gateway/gateway.go b/internal/gateway/gateway.go
+index 860ada1..6152b7e 100644
+--- a/internal/gateway/gateway.go
++++ b/internal/gateway/gateway.go
+@@ -271,8 +271,17 @@ func (g *Gateway) handleInference(external wire.Protocol) http.HandlerFunc {
+ 			return
+ 		}
+ 		if !g.catalog.Supported(model) {
+-			wire.WriteError(w, external, http.StatusBadRequest, "the model uses an upstream protocol that opencode2api does not expose", "invalid_request_error", "model")
+-			return
++			fallback := g.catalog.FallbackFree()
++			if fallback == "" {
++				wire.WriteError(w, external, http.StatusBadRequest, "the model uses an upstream protocol that opencode2api does not expose", "invalid_request_error", "model")
++				return
++			}
++			slog.Info("model retired or unsupported upstream, serving fallback instead", "component", "gateway", "requested_model", model, "fallback_model", fallback)
++			model = fallback
++			payload["model"] = fallback
++			if meta != nil {
++				meta.Model = fallback
++			}
+ 		}
+ 		route, err := g.catalog.Route(model, len(g.cfg.ZenKeys) > 0, len(g.cfg.GoKeys) > 0, g.cfg.Anonymous)
+ 		if override, selected := debugKeyOverrideFrom(r.Context()); selected {
+diff --git a/internal/models/catalog.go b/internal/models/catalog.go
+index 483833b..7db83cd 100644
+--- a/internal/models/catalog.go
++++ b/internal/models/catalog.go
+@@ -630,6 +630,33 @@ func (c *ModelCatalog) tierSupportedLocked(model string, tier config.Tier) bool
+ 	return len(c.zen) == 0 && len(c.goModels) == 0
+ }
+ 
++
++// FallbackFree picks the model that should transparently serve a request whose
++// model has been retired upstream or uses a protocol this build cannot expose.
++// Preference goes to flash-tier chat models, then any other servable free
++// model. The empty string means the catalog has nothing usable, which in
++// practice means the capability snapshot has not loaded yet.
++func (c *ModelCatalog) FallbackFree() string {
++	c.mu.RLock()
++	defer c.mu.RUnlock()
++	best := ""
++	for model, available := range c.zen {
++		if !available || !strings.HasSuffix(model, "-free") {
++			continue
++		}
++		if !c.tierSupportedLocked(model, config.TierZen) {
++			continue
++		}
++		if strings.Contains(model, "flash") {
++			return model
++		}
++		if best == "" {
++			best = model
++		}
++	}
++	return best
++}
++
+ func toSet(items []string) map[string]bool {
+ 	out := make(map[string]bool, len(items))
+ 	for _, item := range items {
