@@ -6,28 +6,93 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 )
 
 const (
 	defaultProvider = "opencode-unlimited-proxy"
-	defaultModel    = "beam-free"
+	catalogURL      = "https://opencode.ai/zen/v1/models"
 )
 
-var modelNames = []string{
-	"beam-free",
-	"big-pickle",
+// fallbackModelNames is the static snapshot of the anonymous free tier, used
+// only when the live catalogue cannot be reached. Upstream retires and adds
+// free models without notice, so the live catalogue is always preferred.
+var fallbackModelNames = []string{
 	"deepseek-v4.1-flash-free",
-	"glm-5.3-flash-free",
-	"longcat-2.5-preview-free",
+	"flint-v1.1-free",
+	"hy4-flash-free",
+	"iceman-free",
+	"jev-1.13-free",
 	"mimo-v2.6-flash-free",
-	"minimax-m3.1-flash-free",
+	"muse-ember-1.1-free",
 	"nemotron-3.5-lightning-free",
 	"nemotron-3.5-super-vl-free",
+}
+
+// fetchFreeModels asks the public OpenCode Zen catalogue which anonymous free
+// models exist right now. A nil result means the catalogue is unreachable and
+// callers must fall back to the static snapshot without repairing anything.
+func fetchFreeModels() []string {
+	client := &http.Client{Timeout: 8 * time.Second}
+	resp, err := client.Get(catalogURL)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return nil
+	}
+	var listing struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &listing); err != nil {
+		return nil
+	}
+	var free []string
+	for _, entry := range listing.Data {
+		if strings.HasSuffix(entry.ID, "-free") {
+			free = append(free, entry.ID)
+		}
+	}
+	if len(free) == 0 {
+		return nil
+	}
+	sort.Strings(free)
+	return free
+}
+
+// pickDefaultModel prefers a fast flash-tier chat model, then any flash model,
+// then the first entry alphabetically.
+func pickDefaultModel(models []string) string {
+	if len(models) == 0 {
+		return ""
+	}
+	for _, want := range []string{"deepseek-v4.1-flash-free", "mimo-v2.6-flash-free"} {
+		for _, m := range models {
+			if m == want {
+				return m
+			}
+		}
+	}
+	for _, m := range models {
+		if strings.Contains(m, "flash") {
+			return m
+		}
+	}
+	return models[0]
 }
 
 func main() {
@@ -47,7 +112,8 @@ func main() {
 	if !*remove && *apiKey == "" {
 		fatalf("-api-key is required")
 	}
-	if err := run(*apiKey, *port, *provider, *configHome, *defaultOnly, *remove); err != nil {
+	live := fetchFreeModels()
+	if err := run(*apiKey, *port, *provider, *configHome, *defaultOnly, *remove, live); err != nil {
 		fatalf("%v", err)
 	}
 }
@@ -57,7 +123,7 @@ func fatalf(format string, args ...any) {
 	os.Exit(1)
 }
 
-func run(apiKey string, port int, providerID, configHome string, defaultOnly, remove bool) error {
+func run(apiKey string, port int, providerID, configHome string, defaultOnly, remove bool, liveModels []string) error {
 	if configHome == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
@@ -92,7 +158,7 @@ func run(apiKey string, port int, providerID, configHome string, defaultOnly, re
 	if remove {
 		removeProvider(root, providerID)
 	} else {
-		installProvider(root, providerID, apiKey, port, defaultOnly)
+		installProvider(root, providerID, apiKey, port, defaultOnly, liveModels)
 	}
 
 	if err := os.MkdirAll(configHome, 0o700); err != nil {
@@ -132,15 +198,20 @@ func configPath(configHome string) (path string, existed bool, err error) {
 	return filepath.Join(configHome, "opencode.json"), false, nil
 }
 
-func installProvider(root map[string]any, providerID, apiKey string, port int, defaultOnly bool) {
+func installProvider(root map[string]any, providerID, apiKey string, port int, defaultOnly bool, liveModels []string) {
 	if _, ok := root["$schema"]; !ok {
 		root["$schema"] = "https://opencode.ai/config.json"
 	}
 	key := providerConfigKey(root)
 	providers := objectAt(root, key)
 
+	names := liveModels
+	if len(names) == 0 {
+		names = fallbackModelNames
+	}
+	defaultModel := pickDefaultModel(names)
 	models := map[string]any{}
-	for _, name := range modelNames {
+	for _, name := range names {
 		models[name] = map[string]any{}
 	}
 	baseURL := fmt.Sprintf("http://127.0.0.1:%d/v1", port)
@@ -170,7 +241,26 @@ func installProvider(root map[string]any, providerID, apiKey string, port int, d
 
 	if _, exists := root["model"]; !exists || !defaultOnly {
 		root["model"] = providerID + "/" + defaultModel
+	} else if current, ok := root["model"].(string); ok && strings.HasPrefix(current, providerID+"/") {
+		// Repair a retired default: upstream renames free models without
+		// notice, and a stale name fails every session with a protocol error.
+		// Only the live catalogue is authoritative enough to repair against;
+		// when it is unreachable the config is left untouched.
+		name := strings.TrimPrefix(current, providerID+"/")
+		if len(liveModels) > 0 && !containsString(liveModels, name) {
+			root["model"] = providerID + "/" + defaultModel
+			fmt.Printf("Default model %q is retired upstream; switched to %q\n", name, defaultModel)
+		}
 	}
+}
+
+func containsString(list []string, want string) bool {
+	for _, item := range list {
+		if item == want {
+			return true
+		}
+	}
+	return false
 }
 
 func providerConfigKey(root map[string]any) string {

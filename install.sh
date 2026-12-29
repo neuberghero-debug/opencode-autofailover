@@ -124,6 +124,8 @@ curl -fsSL --retry 3 --connect-timeout 15 "$BASE_URL/download/$SUMS_NAME" -o "$w
 
 info "Verifying SHA-256"
 (cd "$work" && shasum -a 256 -c "$SUMS_NAME" >/dev/null)
+OUP_BUNDLE_SHA256="$(awk -v z="$ZIP_NAME" '$2 == z {print $1}' "$work/$SUMS_NAME" | tr -d '[:space:]')"
+export OUP_BUNDLE_SHA256
 
 info "Unpacking"
 unzip -q "$work/$ZIP_NAME" -d "$work/unpack"

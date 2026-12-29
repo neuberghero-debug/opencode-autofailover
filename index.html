@@ -124,6 +124,14 @@ opencode</code></pre>
           <h3>Runtime rotation, no restarts</h3>
           <p>When a WARP exit hits its quota (HTTP 429), the engine retires it mid-flight, registers a fresh exit, and binds a different source IPv6 address — while OpenCode keeps running. Hit a usage limit mid-conversation and the next message simply goes out through a new identity. You never restart the service or OpenCode.</p>
         </article>
+        <article class="compare-card">
+          <h3>Auto-updates, hands off</h3>
+          <p>A fourth LaunchDaemon compares the published bundle checksum every six hours. When a new release appears it downloads the archive, verifies the SHA-256 <em>before</em> unpacking, and reruns the installer on top of itself as your user — credentials, ports, the tunnel and the broker account are all preserved. A broken download or failed checksum changes nothing; the running installation is never touched mid-flight.</p>
+        </article>
+        <article class="compare-card">
+          <h3>Self-healing model list</h3>
+          <p>OpenCode&rsquo;s anonymous free tier is a moving target: upstream renames and retires free models without notice, and a hardcoded model name fails every session with a protocol error. So the installer reads the <em>live</em> catalogue, offers every currently-free model, and automatically repairs your default if the one you had disappears upstream.</p>
+        </article>
       </div>
     </section>
 
@@ -264,7 +272,7 @@ sudo launchctl print system/org.opencodeunlimited.proxy.engine</code></pre>
       <div class="download-box">
         <div>
           <h3>macOS native bundle</h3>
-          <p>SHA-256: <code>8860b87b717f47186e6bd4d1d6fa685ff92a807c37a25d974d488f471291b66a</code></p>
+          <p>SHA-256: <code>7e642657833d7cb8421775a758c95ee29190a16e7925e9f77b61c81cf6fdd065</code></p>
         </div>
         <div class="download-actions">
           <a class="button button-primary" href="download/opencode-unlimited-proxy-macos-native.zip" download>Download bundle</a>
@@ -283,6 +291,8 @@ sudo launchctl print system/org.opencodeunlimited.proxy.engine</code></pre>
             <tr><td><code>macos/route64-provision/main.go</code></td><td>Self-driving Route64 pipeline: throwaway e-mail, signup, confirmation, tunnel request, review polling, config export</td><td><a href="files/macos/route64-provision/main.go">View</a></td></tr>
             <tr><td><code>macos/wguapi/main.go</code></td><td>Configures userspace WireGuard over its UAPI socket; handshake status checks</td><td><a href="files/macos/wguapi/main.go">View</a></td></tr>
             <tr><td><code>macos/helpers/run-tunnel.sh</code></td><td>Root supervisor: provisions, waits for review, brings up the tunnel, switches the engine once</td><td><a href="files/macos/helpers/run-tunnel.sh">View</a></td></tr>
+            <tr><td><code>macos/helpers/run-update.sh</code></td><td>Auto-update daemon: checksum comparison, verified download, in-place reinstall</td><td><a href="files/macos/helpers/run-update.sh">View</a></td></tr>
+            <tr><td><code>macos/launchd/update.plist.template</code></td><td>LaunchDaemon template that runs the updater every six hours</td><td><a href="files/macos/launchd/update.plist.template">View</a></td></tr>
             <tr><td><code>macos/helpers/ipv6-pool.sh</code></td><td>Detects, renders, applies, and removes macOS IPv6 aliases</td><td><a href="files/macos/helpers/ipv6-pool.sh">View</a></td></tr>
             <tr><td><code>macos/opencode-configure/main.go</code></td><td>JSONC-safe OpenCode provider merger using the current v2 schema</td><td><a href="files/macos/opencode-configure/main.go">View</a></td></tr>
             <tr><td><code>macos/patches/0001-warp-source-ipv6-pool.patch</code></td><td>Adds source-address reservations to the upstream WARP engine</td><td><a href="files/macos/patches/0001-warp-source-ipv6-pool.patch">View</a></td></tr>

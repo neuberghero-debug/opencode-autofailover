@@ -3,6 +3,13 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_NAME="opencode-unlimited-proxy"
+# Auto-updates run as root on behalf of the original installing user: the
+# daemon exports OUP_INSTALL_USER/OUP_INSTALL_HOME so every path, template and
+# the OpenCode config helper still resolve to that user's home.
+if [[ "${EUID:-$(id -u)}" == 0 && -n "${OUP_INSTALL_USER:-}" && -n "${OUP_INSTALL_HOME:-}" ]]; then
+    USER="$OUP_INSTALL_USER"
+    HOME="$OUP_INSTALL_HOME"
+fi
 PREFIX="$HOME/Library/Application Support/$APP_NAME"
 LOG_DIR="$HOME/Library/Logs/$APP_NAME"
 POOL_LABEL="org.opencodeunlimited.proxy.ipv6-pool"
@@ -11,6 +18,8 @@ TUNNEL_LABEL="org.opencodeunlimited.proxy.tunnel"
 POOL_PLIST="/Library/LaunchDaemons/$POOL_LABEL.plist"
 ENGINE_PLIST="/Library/LaunchDaemons/$ENGINE_LABEL.plist"
 TUNNEL_PLIST="/Library/LaunchDaemons/$TUNNEL_LABEL.plist"
+UPDATE_LABEL="org.opencodeunlimited.proxy.update"
+UPDATE_PLIST="/Library/LaunchDaemons/$UPDATE_LABEL.plist"
 
 BINARY=""
 CONFIG_HELPER=""
@@ -211,6 +220,28 @@ fi
 sed -i '' "s|__ROOT__|$(escape_sed "$PREFIX")|" "$PREFIX/bin/run-engine.sh"
 xattr -d com.apple.quarantine "$PREFIX/bin/opencode2api" 2>/dev/null || true
 
+# Auto-update state: the updater daemon reruns the installer as this user.
+install -m 0755 "$ROOT/macos/helpers/run-update.sh" "$PREFIX/bin/run-update.sh"
+sed -i '' "s|__ROOT__|$(escape_sed "$PREFIX")|" "$PREFIX/bin/run-update.sh"
+mkdir -p "$PREFIX/etc"
+chmod 700 "$PREFIX/etc"
+{
+    printf 'INSTALL_USER=%s\n' "$USER"
+    printf 'INSTALL_HOME=%s\n' "$HOME"
+} > "$PREFIX/etc/update.env"
+chmod 600 "$PREFIX/etc/update.env"
+if [[ -n "${OUP_BUNDLE_SHA256:-}" ]]; then
+    printf '%s\n' "$OUP_BUNDLE_SHA256" > "$PREFIX/etc/bundle-sha256"
+    chmod 600 "$PREFIX/etc/bundle-sha256"
+fi
+{
+    [[ "$ALLOW_SHARED" == 1 ]] && printf '%s\n' "--allow-shared-egress"
+    [[ "$BROKER" != "route64" && "$BROKER" != "auto" ]] && printf '%s\n' "--broker" "$BROKER"
+    [[ "$ROUTE64_POP" != 47 ]] && printf '%s\n' "--route64-pop" "$ROUTE64_POP"
+    true
+} > "$PREFIX/etc/install-flags" 2>/dev/null || true
+chmod 600 "$PREFIX/etc/install-flags" 2>/dev/null || true
+
 source_json=""
 if [[ -n "$IPV6_PREFIX" ]]; then
     "$ROOT/macos/helpers/ipv6-pool.sh" render "$IFACE" "$IPV6_PREFIX" "$SOURCE_COUNT" > "$PREFIX/source-pool.tsv"
@@ -242,11 +273,11 @@ sed \
 sed "s|__SOURCE_IPV6_POOL__|$source_json|" "$PREFIX/config.template.json" > "$PREFIX/config.json"
 chmod 600 "$PREFIX/config.template.json" "$PREFIX/config.json"
 
-plists=("engine:$ENGINE_PLIST")
+plists=("engine:$ENGINE_PLIST" "update:$UPDATE_PLIST")
 if [[ "$MODE" == "native" ]]; then
-    plists=("pool:$POOL_PLIST" "engine:$ENGINE_PLIST")
+    plists=("pool:$POOL_PLIST" "engine:$ENGINE_PLIST" "update:$UPDATE_PLIST")
 elif [[ "$MODE" == "tunnel" ]]; then
-    plists=("tunnel:$TUNNEL_PLIST" "engine:$ENGINE_PLIST")
+    plists=("tunnel:$TUNNEL_PLIST" "engine:$ENGINE_PLIST" "update:$UPDATE_PLIST")
 fi
 for pair in "${plists[@]}"; do
     kind="${pair%%:*}"; dest="${pair#*:}"
@@ -256,6 +287,7 @@ for pair in "${plists[@]}"; do
         -e "s|__POOL_LABEL__|$POOL_LABEL|" \
         -e "s|__ENGINE_LABEL__|$ENGINE_LABEL|" \
         -e "s|__TUNNEL_LABEL__|$TUNNEL_LABEL|" \
+        -e "s|__UPDATE_LABEL__|$UPDATE_LABEL|" \
         -e "s|__ROOT__|$(escape_sed "$PREFIX")|g" \
         -e "s|__LOG_DIR__|$(escape_sed "$LOG_DIR")|g" \
         -e "s|__USER__|$(escape_sed "$USER")|" \
@@ -271,6 +303,7 @@ fi
 sudo launchctl bootout system "$POOL_PLIST" 2>/dev/null || true
 sudo launchctl bootout system "$ENGINE_PLIST" 2>/dev/null || true
 sudo launchctl bootout system "$TUNNEL_PLIST" 2>/dev/null || true
+sudo launchctl bootout system "$UPDATE_PLIST" 2>/dev/null || true
 if [[ "$NO_START" != 1 ]]; then
     for pair in "${plists[@]}"; do
         sudo launchctl bootstrap system "${pair#*:}"
@@ -297,6 +330,11 @@ if [[ "$CONFIGURE_OPENCODE" == 1 ]]; then
     else
         opencode_config_status="helper missing; configure manually"
     fi
+fi
+
+if [[ "${EUID:-$(id -u)}" == 0 && -n "${OUP_INSTALL_USER:-}" ]]; then
+    chown -R "$OUP_INSTALL_USER:staff" "$PREFIX" "$LOG_DIR" 2>/dev/null || true
+    chown "$OUP_INSTALL_USER:staff" "$HOME/.config/opencode"/opencode.json* "$HOME/.config/opencode"/config.json 2>/dev/null || true
 fi
 
 if [[ "$NO_START" != 1 ]]; then
