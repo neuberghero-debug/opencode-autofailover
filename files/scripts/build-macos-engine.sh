@@ -2,7 +2,10 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PATCH="$ROOT/macos/patches/0001-warp-source-ipv6-pool.patch"
+PATCHES=(
+  "$ROOT/macos/patches/0001-warp-source-ipv6-pool.patch"
+  "$ROOT/macos/patches/0002-retired-model-fallback.patch"
+)
 UPSTREAM="https://github.com/jasonxu114514/opencode2api.git"
 VERSION="v1.4.5"
 COMMIT="fe49a021694eb0a2468527d398d049b3bb6b17cf"
@@ -38,7 +41,9 @@ done
 
 command -v go >/dev/null 2>&1 || { printf 'Go is required: brew install go\n' >&2; exit 1; }
 command -v git >/dev/null 2>&1 || { printf 'Git is required: xcode-select --install or brew install git\n' >&2; exit 1; }
-[[ -f "$PATCH" ]] || { printf 'Missing patch: %s\n' "$PATCH" >&2; exit 1; }
+for patch_file in "${PATCHES[@]}"; do
+    [[ -f "$patch_file" ]] || { printf 'Missing patch: %s\n' "$patch_file" >&2; exit 1; }
+done
 
 if [[ -z "$ARCH" ]]; then
     case "$(uname -m)" in
@@ -65,8 +70,10 @@ else
 fi
 
 if ! grep -q 'SourceIPv6Pool' "$BUILD_SRC/internal/config/config.go"; then
-    printf 'Applying macOS source-pool patch...\n'
-    git -C "$BUILD_SRC" apply "$PATCH"
+    printf 'Applying macOS engine patches...\n'
+    for patch_file in "${PATCHES[@]}"; do
+        git -C "$BUILD_SRC" apply "$patch_file"
+    done
 fi
 
 mkdir -p "$OUT_DIR"

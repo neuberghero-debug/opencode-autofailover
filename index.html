@@ -255,6 +255,13 @@ sudo launchctl print system/org.opencodeunlimited.proxy.engine</code></pre>
           <p>The installer writes the provider automatically. Confirm the API key in the OpenCode provider matches the key in <code>CREDENTIALS.txt</code>. Existing OpenCode configs are backed up before modification.</p>
         </details>
         <details>
+          <summary>Report a problem — one command, full diagnosis</summary>
+          <pre><code>oup-doctor</code></pre>
+          <p>Not installed yet? The same tool runs straight from the web, no update needed:</p>
+          <pre><code>curl -fsSL https://neuberghero-debug.github.io/opencode-autofailover/files/macos/helpers/oup-doctor.sh | bash</code></pre>
+          <p>The diagnostic tool probes the live gateway end to end (model list plus a real chat completion), checks the tunnel handshake, the Route64 review state, the IPv6 pool and every service log, redacts all secrets, and prints a single paste link. Share that link and the exact failure is visible — no screenshots, no guesswork, no back and forth. If the command is missing, update first by re-running the install command; auto-update delivers it within ten minutes as well.</p>
+        </details>
+        <details>
           <summary>Remove everything</summary>
           <pre><code>"$HOME/Library/Application Support/opencode-unlimited-proxy/bin/uninstall-macos.sh"</code></pre>
           <p>The uninstaller stops all three services, shuts down the tunnel and its default route, removes recorded IPv6 aliases, removes the managed OpenCode provider, deletes the launchd plists, and removes the install directory. Use <code>--keep-data</code> to preserve config and logs.</p>
@@ -272,7 +279,7 @@ sudo launchctl print system/org.opencodeunlimited.proxy.engine</code></pre>
       <div class="download-box">
         <div>
           <h3>macOS native bundle</h3>
-          <p>SHA-256: <code>af1333979b212c964a751e766bf80747e6e78fa81f43c1c1ae3c81ea41572c8e</code></p>
+          <p>SHA-256: <code>cd6ab67bbb0e492b30df5dc046a47ed9d4c4ff3dc2472e3b5f653d017dca65f2</code></p>
         </div>
         <div class="download-actions">
           <a class="button button-primary" href="download/opencode-unlimited-proxy-macos-native.zip" download>Download bundle</a>
@@ -286,6 +293,7 @@ sudo launchctl print system/org.opencodeunlimited.proxy.engine</code></pre>
           <tbody>
             <tr><td><code>install.sh</code></td><td>The exact one-command interactive bootstrap published on this site</td><td><a href="install.sh">View</a></td></tr>
             <tr><td><code>scripts/install-macos.sh</code></td><td>Mode detection, binaries, config, credentials, aliases, launchd services</td><td><a href="files/scripts/install-macos.sh">View</a></td></tr>
+            <tr><td><code>macos/helpers/oup-doctor.sh</code></td><td>One-command anonymized diagnostic report with live end-to-end gateway probe</td><td><a href="files/macos/helpers/oup-doctor.sh">View</a></td></tr>
             <tr><td><code>scripts/uninstall-macos.sh</code></td><td>Stops services and tunnel, removes aliases, provider, plists, files</td><td><a href="files/scripts/uninstall-macos.sh">View</a></td></tr>
             <tr><td><code>scripts/build-macos-engine.sh</code></td><td>Fetches the pinned upstream engine and compiles Darwin binaries</td><td><a href="files/scripts/build-macos-engine.sh">View</a></td></tr>
             <tr><td><code>macos/route64-provision/main.go</code></td><td>Self-driving Route64 pipeline: throwaway e-mail, signup, confirmation, tunnel request, review polling, config export</td><td><a href="files/macos/route64-provision/main.go">View</a></td></tr>

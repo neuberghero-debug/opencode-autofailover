@@ -222,6 +222,8 @@ xattr -d com.apple.quarantine "$PREFIX/bin/opencode2api" 2>/dev/null || true
 
 # Auto-update state: the updater daemon reruns the installer as this user.
 install -m 0755 "$ROOT/macos/helpers/run-update.sh" "$PREFIX/bin/run-update.sh"
+install -m 0755 "$ROOT/macos/helpers/oup-doctor.sh" "$PREFIX/bin/oup-doctor.sh"
+sudo ln -sf "$PREFIX/bin/oup-doctor.sh" /usr/local/bin/oup-doctor 2>/dev/null || true
 sed -i '' "s|__ROOT__|$(escape_sed "$PREFIX")|" "$PREFIX/bin/run-update.sh"
 mkdir -p "$PREFIX/etc"
 chmod 700 "$PREFIX/etc"
