@@ -69,9 +69,10 @@ compress_groups() {
 }
 
 render() {
-    local iface="$1" prefix="$2" count="$3" addr bits group
+    local iface="$1" prefix="$2" count="$3" out_bits="${4:-64}" addr bits group
     [[ "$iface" =~ ^[A-Za-z0-9_.-]+$ ]] || die "invalid interface: $iface"
     [[ "$count" =~ ^[0-9]+$ ]] && ((count >= 1 && count <= 512)) || die "count must be 1-512"
+    [[ "$out_bits" =~ ^[0-9]+$ ]] && ((out_bits >= 48 && out_bits <= 128)) || die "bits must be 48-128"
     addr="${prefix%%/*}"
     bits="${prefix#*/}"
     [[ "$bits" == "64" ]] || die "macOS installer expects a /64 prefix, got $prefix"
@@ -81,7 +82,7 @@ render() {
     local base="${groups[0]}:${groups[1]}:${groups[2]}:${groups[3]}"
     for ((i = 1; i <= count; i++)); do
         addr="$(compress_groups "${groups[0]}" "${groups[1]}" "${groups[2]}" "${groups[3]}" 0 0 f75 "$(printf '%x' "$i")")"
-        printf '%s\t%s\t64\n' "$iface" "$addr"
+        printf '%s\t%s\t%s\n' "$iface" "$addr" "$out_bits"
     done
 }
 
@@ -147,7 +148,7 @@ ready() {
 }
 
 case "${1:-}" in
-    render) shift; (($# == 3)) || die "usage: render IFACE PREFIX COUNT"; render "$@" ;;
+    render) shift; (($# == 3 || $# == 4)) || die "usage: render IFACE PREFIX COUNT [BITS]"; render "$@" ;;
     detect) detect ;;
     apply) (($# == 2)) || die "usage: apply FILE"; apply "$2" ;;
     remove) (($# == 2)) || die "usage: remove FILE"; remove "$2" ;;

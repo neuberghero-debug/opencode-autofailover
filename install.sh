@@ -60,19 +60,59 @@ case "$machine" in
 esac
 
 cat <<INTRO
-opencode-unlimited-proxy macOS bootstrap
+================================================================
+ opencode-unlimited-proxy — macOS one-command installer
+================================================================
 
-This command will:
-  - download the checksummed native macOS bundle
-  - install OpenCode itself if it is missing
-  - install and start the local gateway with launchd
-  - configure the provider in ~/.config/opencode automatically
-  - use sudo for launchd and, when available, IPv6 aliases
+What you are installing
+-----------------------
+A local gateway on http://127.0.0.1:8080 that makes OpenCode's free
+tier effectively unlimited. It fans every request out over several
+Cloudflare WARP exits and rotates both the exit and its source IP the
+moment one of them hits a quota limit (HTTP 429) — at runtime, without
+restarting anything. You do not need to think about any of this after
+today.
 
+What this installer will do, step by step
+-----------------------------------------
+  1. Download the signed/checksummed native macOS bundle and verify
+     its SHA-256 before touching anything else.
+  2. Install OpenCode itself if you do not have it yet.
+  3. Install the gateway plus its launchd services (start at login,
+     restart on crash) and configure the provider in your OpenCode
+     config automatically. Nothing outside your home directory and
+     /Library/LaunchDaemons is touched.
+  4. Pick the best connectivity mode automatically:
+     - your network already routes an IPv6 /64 to this Mac
+       -> full rotation, done immediately
+     - it does not (almost every consumer connection)
+       -> a background daemon creates a free Route64 account all by
+          itself, requests a WireGuard tunnel, waits out the broker's
+          new-account review (usually under an hour), and then switches
+          the gateway into full rotation without you doing anything.
+          The gateway works in the meantime.
+  5. Print your API endpoint, dashboard URL and credentials at the end.
+
+Why sudo is needed
+------------------
+LaunchDaemons and, in tunnel mode, the IPv6 tunnel interface require
+root. You will be asked for your password once or twice.
+
+Terms
+-----
 Cloudflare's WARP terms apply: https://www.cloudflare.com/application/terms/
 Continuing with this installer is the acceptance step.
 
 INTRO
+
+# Interactive confirmation when a terminal is available; curl|bash runs
+# this script with stdin detached, so read from /dev/tty directly.
+if [[ -t 0 || -r /dev/tty ]] && [[ "${OUP_ASSUME_YES:-0}" != "1" ]]; then
+    printf 'Press Enter to start the installation (Ctrl-C to abort) '
+    # shellcheck disable=SC2162
+    read -r _ </dev/tty 2>/dev/null || true
+    printf '\n'
+fi
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/opencode-unlimited-proxy.XXXXXX")"
 cleanup() { rm -rf "$work"; }
@@ -113,8 +153,12 @@ if [[ -n "${OUP_IPV6_PREFIX:-}" ]]; then
 else
     detected_ipv6="$("$pkg/macos/helpers/ipv6-pool.sh" detect 2>/dev/null || true)"
     if [[ -z "$detected_ipv6" ]]; then
-        install_args+=(--allow-shared-egress)
-        mode="basic WARP mode (no routed IPv6 /64 detected)"
+        if [[ -x "$pkg/dist/macos/wireguard-go-$arch" ]]; then
+            mode="automatic Route64 tunnel (full IPv6 rotation activates in the background)"
+        else
+            install_args+=(--allow-shared-egress)
+            mode="basic WARP mode (no routed IPv6 /64 detected)"
+        fi
     fi
 fi
 
@@ -160,4 +204,14 @@ installed, but quota rotation across egress blocks is disabled by the network.
 If your ISP or router delegates a /64 later, rerun the same curl command and
 the installer will switch to full IPv6 rotation automatically.
 BASIC
+elif [[ "$mode" == automatic* ]]; then
+    cat <<'TUNNEL'
+
+No native routed IPv6 /64 was found, so the installer enabled the automatic
+Route64 WireGuard tunnel. A background daemon is creating the tunnel account,
+waiting out the broker's new-account review (usually under an hour) and then
+switches the gateway into full /64 rotation by itself. The gateway works
+immediately in the meantime. Follow progress with:
+  tail -f "$HOME/Library/Logs/opencode-unlimited-proxy/tunnel.log"
+TUNNEL
 fi

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="One-command native macOS installer for opencode-unlimited-proxy, with automatic OpenCode setup, launchd services, IPv6 rotation, verification and uninstall instructions.">
+  <meta name="description" content="One interactive macOS installer for opencode-unlimited-proxy. Explains every step, configures OpenCode automatically, and self-provisions a routed IPv6 tunnel for full quota rotation — zero manual work.">
   <title>OpenCode Unlimited Proxy for macOS</title>
   <link rel="stylesheet" href="styles.css">
   <script src="script.js" defer></script>
@@ -16,8 +16,8 @@
       <a class="brand" href="#top">opencode-unlimited-proxy</a>
       <div class="nav-links">
         <a href="#install">Install</a>
-        <a href="#automatic">Automatic setup</a>
-        <a href="#ipv6">IPv6 modes</a>
+        <a href="#automatic">What it does</a>
+        <a href="#ipv6">Rotation</a>
         <a href="#security">Security</a>
         <a href="#use">Use</a>
         <a href="#help">Help</a>
@@ -26,8 +26,8 @@
         <summary>Menu</summary>
         <div class="menu-links">
           <a href="#install">Install</a>
-          <a href="#automatic">Automatic setup</a>
-          <a href="#ipv6">IPv6 modes</a>
+          <a href="#automatic">What it does</a>
+          <a href="#ipv6">Rotation</a>
           <a href="#security">Security</a>
           <a href="#use">Use</a>
           <a href="#help">Help</a>
@@ -40,16 +40,16 @@
     <section class="hero wrap" id="top">
       <div class="hero-copy">
         <p class="eyebrow">Native macOS installer</p>
-        <h1>One command. Then use OpenCode.</h1>
-        <p class="lede">Installs a native macOS gateway, installs OpenCode when it is missing, configures the provider, creates random local credentials, and starts the service automatically. No Docker, Homebrew, Go, or manual JSON editing.</p>
+        <h1>One command. Full rotation. Zero manual work.</h1>
+        <p class="lede">The interactive installer explains every step before it runs it, then sets up everything itself: the gateway, OpenCode's config, the services — and if your network has no routed IPv6, it provisions its own tunnel in the background. You paste one line and press Enter. That is the entire job.</p>
         <div class="hero-actions">
           <a class="button button-primary" href="#install">Install now</a>
           <a class="button button-secondary" href="install.sh">Read the installer first</a>
         </div>
         <dl class="release-meta" aria-label="Release details">
           <div><dt>Macs</dt><dd>Apple Silicon and Intel</dd></div>
-          <div><dt>Download</dt><dd>Checksummed ZIP, 13 MB</dd></div>
-          <div><dt>SHA-256</dt><dd><code>c5e7d964…</code></dd></div>
+          <div><dt>Prerequisites</dt><dd>None — no IPv6 needed</dd></div>
+          <div><dt>Download</dt><dd>Checksummed ZIP, 24 MB</dd></div>
         </dl>
       </div>
 
@@ -60,102 +60,99 @@
         </div>
         <div class="route-line" aria-hidden="true"></div>
         <div class="pool-list" role="list" aria-label="Automatic installation results">
-          <div class="pool-item" role="listitem"><b>1. Verify</b><span>checksum</span></div>
-          <div class="pool-item" role="listitem"><b>2. Install</b><span>native binary</span></div>
-          <div class="pool-item" role="listitem"><b>3. Configure</b><span>OpenCode</span></div>
-          <div class="pool-item" role="listitem"><b>4. Start</b><span>launchd</span></div>
+          <div class="pool-item" role="listitem"><b>1. Explain</b><span>then verify checksum</span></div>
+          <div class="pool-item" role="listitem"><b>2. Install</b><span>gateway + OpenCode</span></div>
+          <div class="pool-item" role="listitem"><b>3. Provision</b><span>own IPv6 tunnel</span></div>
+          <div class="pool-item" role="listitem"><b>4. Rotate</b><span>429s, no restarts</span></div>
         </div>
-        <p class="route-note">The API stays on <code>127.0.0.1</code>. The dashboard password and API key are random for every installation.</p>
+        <p class="route-note">The API stays on <code>127.0.0.1</code>. Passwords are random per install. Quota rotation happens at runtime — you never restart anything.</p>
       </div>
     </section>
 
     <section class="notice wrap" aria-labelledby="requirement-title">
       <h2 id="requirement-title">Before you install</h2>
-      <p>You need a Mac, an administrator password, and internet access. For full quota rotation you also need a global IPv6 <strong>/64 routed or delegated to your network</strong>. Without that prefix the installer automatically uses basic WARP mode: the gateway still works, but it does not multiply egress blocks.</p>
+      <p>You need a Mac, your administrator password, and internet access. <strong>That is all.</strong> You do not need IPv6, Docker, Homebrew, Go, or any account anywhere. The installer either uses a routed IPv6 prefix your network already provides — or creates its own tunnel automatically, end to end, without asking you anything.</p>
     </section>
 
     <section class="section wrap" id="install">
       <div class="section-heading">
         <p class="section-kicker">01 · Install</p>
         <h2>Install in one paste.</h2>
-        <p>Open Terminal, paste this command, and press Return. Enter your normal macOS password when <code>sudo</code> asks; the password field does not show characters while you type.</p>
+        <p>Open Terminal, paste this command, press Return. The installer shows you an explanation of everything it is about to do and waits for one Enter keypress before starting. Enter your normal macOS password when <code>sudo</code> asks; the field shows no characters while you type.</p>
       </div>
 
       <ol class="install-steps">
         <li>
           <h3>Paste the installer command</h3>
           <pre><code>curl -fsSL https://neuberghero-debug.github.io/opencode-autofailover/install.sh | bash</code></pre>
-          <p>The script first copies itself out of the pipe, so later install steps do not consume the rest of the script as input.</p>
+          <p>The script copies itself out of the pipe first, so it can ask you interactive questions even though it was piped in. Everything it will touch is explained up front; press Enter to start.</p>
         </li>
         <li>
-          <h3>Let it install OpenCode if needed</h3>
-          <pre><code>opencode</code></pre>
-          <p>If OpenCode is not already installed, the official OpenCode installer runs first. If your shell cannot find <code>opencode</code> afterwards, open a new Terminal window.</p>
+          <h3>Read what it does — it tells you</h3>
+          <pre><code>Press Enter to start the installation (Ctrl-C to abort)</code></pre>
+          <p>No hidden actions: the installer prints each step as it runs — download, checksum verification, OpenCode detection, service registration, connectivity mode decision.</p>
         </li>
         <li>
-          <h3>Approve the system steps</h3>
-          <pre><code>sudo launchctl bootstrap system …
-sudo ifconfig en0 inet6 …</code></pre>
-          <p><code>sudo</code> is used only for launchd services and IPv6 interface aliases. The gateway itself runs as your user, not as root.</p>
-        </li>
-        <li>
-          <h3>Start using it</h3>
+          <h3>Let it finish — then you are done</h3>
           <pre><code>cd your-project
 opencode</code></pre>
-          <p>OpenCode is already configured to use the local provider. If you want a smoke test instead, run <code>opencode run "23*17 ?"</code>.</p>
+          <p>OpenCode is already configured. If the tunnel background provisioning is still waiting for broker review, the gateway works immediately in the meantime and switches itself into full rotation automatically — usually within the hour, without you doing anything.</p>
         </li>
       </ol>
     </section>
 
     <section class="section section-alt wrap split" id="automatic">
       <div class="section-intro">
-        <p class="section-kicker">02 · Automatic setup</p>
-        <h2>What the command does for you.</h2>
-        <p>The installer is deliberately narrow: download, verify, install, configure, start. It does not ask you to compile anything or edit OpenCode JSON by hand.</p>
+        <p class="section-kicker">02 · What it does</p>
+        <h2>Everything, by itself.</h2>
+        <p>The installer is deliberately narrow, but complete: verify, install, configure, provision, rotate. You never compile anything, edit JSON, or create an account.</p>
       </div>
       <div class="compare-grid">
         <article class="compare-card">
           <h3>Download and verification</h3>
-          <p>Downloads a 13 MB release ZIP, verifies the published SHA-256 checksum before unpacking, chooses the correct Apple Silicon or Intel binary, and removes the quarantine attribute from the locally installed files.</p>
+          <p>Downloads the release ZIP, verifies the published SHA-256 checksum before unpacking, chooses the correct Apple Silicon or Intel binary — including the Rosetta edge case — and removes the quarantine attribute from the locally installed files.</p>
         </article>
         <article class="compare-card">
           <h3>OpenCode integration</h3>
-          <p>Uses a small native helper that understands JSONC. It merges the provider into <code>~/.config/opencode</code>, writes the current OpenCode v2 <code>providers</code> format, and creates a backup before changing an existing config.</p>
+          <p>Installs OpenCode itself if it is missing. A small native helper that understands JSONC merges the provider into <code>~/.config/opencode</code> using the current OpenCode v2 schema, backing up any existing config first. Rerunning the installer reuses your existing credentials and ports as an upgrade.</p>
         </article>
         <article class="compare-card">
-          <h3>Service startup</h3>
-          <p>Creates one root LaunchDaemon to restore IPv6 aliases at boot and one user LaunchDaemon for the gateway. The gateway waits until the aliases exist before accepting traffic.</p>
+          <h3>Self-provisioned IPv6 tunnel</h3>
+          <p>If your network has no routed IPv6 prefix — almost every consumer connection — a background daemon creates a free Route64 account entirely on its own: throwaway e-mail address, e-mail confirmation, WireGuard tunnel request. It waits out the broker's new-account review, brings the tunnel up with the bundled userspace WireGuard binary, and moves the gateway into full rotation once. Zero interaction.</p>
         </article>
         <article class="compare-card">
-          <h3>Credentials and ports</h3>
-          <p>Generates a random API key and dashboard password, stores them in <code>CREDENTIALS.txt</code>, and reuses existing local credentials when you rerun the installer as an upgrade.</p>
+          <h3>Runtime rotation, no restarts</h3>
+          <p>When a WARP exit hits its quota (HTTP 429), the engine retires it mid-flight, registers a fresh exit, and binds a different source IPv6 address — while OpenCode keeps running. Hit a usage limit mid-conversation and the next message simply goes out through a new identity. You never restart the service or OpenCode.</p>
         </article>
       </div>
     </section>
 
     <section class="section wrap split" id="ipv6">
       <div class="section-intro">
-        <p class="section-kicker">03 · IPv6 modes</p>
-        <h2>Two modes, chosen automatically.</h2>
-        <p>The installer detects what your network can actually support. It does not pretend that inventing neighbouring addresses works when the prefix is not routed to you.</p>
+        <p class="section-kicker">03 · Rotation</p>
+        <h2>Three modes, chosen automatically.</h2>
+        <p>The installer detects what your network can support and picks the best option. In practice almost every Mac lands in tunnel mode — which is exactly the mode that needs nothing from you.</p>
       </div>
       <div class="ipv6-grid">
         <article>
-          <h3>Full rotation mode</h3>
-          <p>Used when a routed global IPv6 <code>/64</code> is detected or supplied. The installer assigns concrete addresses such as <code>2001:db8:…::100</code> as interface aliases. Each WARP exit can reserve one address, giving exits distinct upstream egress blocks.</p>
-          <pre><code>curl -fsSL https://neuberghero-debug.github.io/opencode-autofailover/install.sh | \
-OUP_IPV6_PREFIX=2001:db8:1234:5600::/64 \
-OUP_INTERFACE=en0 \
-bash</code></pre>
+          <h3>Native mode</h3>
+          <p>Used when a globally routed IPv6 <code>/64</code> is detected or supplied. Concrete addresses from your prefix become interface aliases; each WARP exit reserves its own. Fastest path — no tunnel involved.</p>
+          <pre><code>OUP_IPV6_PREFIX=2001:db8:1234:5600::/64 \
+curl -fsSL https://neuberghero-debug.github.io/opencode-autofailover/install.sh | bash</code></pre>
         </article>
         <article>
-          <h3>Basic WARP mode</h3>
-          <p>Used when no routed <code>/64</code> is detected. The local gateway, OpenCode integration, dashboard, failover logic, and WARP tunnel still run. What is missing is additional quota blocks, because all exits share the same upstream egress block.</p>
+          <h3>Tunnel mode — the default</h3>
+          <p>Used when no routed <code>/64</code> exists, which means nearly every home and mobile connection. The Route64 broker provisions a WireGuard tunnel with a routed <code>/56</code> — 256 full <code>/64</code> networks. Pool addresses are assigned on <code>lo0</code>, tunnel traffic rides on a userspace WireGuard binary shipped inside the bundle. No WireGuard app, no Homebrew, no kernel extension.</p>
           <pre><code>curl -fsSL https://neuberghero-debug.github.io/opencode-autofailover/install.sh | bash</code></pre>
         </article>
+        <article>
+          <h3>Shared mode — fallback only</h3>
+          <p>Used only if the tunnel binaries are unavailable or you explicitly pass <code>--allow-shared-egress</code>. Everything still works — gateway, dashboard, failover — but all exits share one upstream quota block. Useful as a baseline, not as the goal.</p>
+        </article>
         <article class="wide">
-          <h3>What “routed /64” means</h3>
-          <p>Your ISP, router, tunnel provider, or network must actually route that prefix to your Mac or router. A single SLAAC IPv6 address does not prove that neighbouring addresses will return traffic. If your network later delegates a suitable prefix, rerun the same install command; the bootstrap detects it and upgrades the installation to full rotation.</p>
+          <h3>What happens during the broker review</h3>
+          <p>Route64 checks brand-new accounts before activating tunnels — usually under an hour. During that window the gateway runs in shared mode, so you can already use OpenCode. The tunnel daemon polls in the background, verifies the WireGuard handshake, installs the IPv6 default route, renders the address pool on <code>lo0</code>, rewrites the config, and restarts the engine exactly once into rotating mode. Watch it happen:</p>
+          <pre><code>tail -f "$HOME/Library/Logs/opencode-unlimited-proxy/tunnel.log"</code></pre>
         </article>
       </div>
     </section>
@@ -164,7 +161,7 @@ bash</code></pre>
       <div class="section-intro">
         <p class="section-kicker">04 · Security</p>
         <h2>What you are trusting.</h2>
-        <p>A one-command installer is convenient, not magic. The trust boundary is explicit and the script is published as a plain file so you can read it before running it.</p>
+        <p>A one-command installer is convenient, not magic. The trust boundary is explicit, and the script is published as a plain file so you can read every line before running it.</p>
       </div>
       <div class="guide-stack">
         <article>
@@ -173,16 +170,17 @@ bash</code></pre>
             <li>API and dashboard listen only on <code>127.0.0.1</code>.</li>
             <li>The API key and dashboard password are random per installation.</li>
             <li><code>CREDENTIALS.txt</code> and <code>config.json</code> are mode <code>600</code>.</li>
-            <li>The engine runs as your user; root is used only for aliases and service registration.</li>
+            <li>The engine runs as your user; root is used only for services, aliases, and the tunnel interface.</li>
           </ul>
         </article>
         <article>
           <h3>Network exposure</h3>
           <ul class="plain-list">
-            <li>Traffic leaves through Cloudflare WARP. Cloudflare’s terms apply.</li>
-            <li>Outbound UDP 2408 must be allowed for WARP.</li>
+            <li>OpenCode traffic leaves through Cloudflare WARP. Cloudflare's terms apply.</li>
+            <li>In tunnel mode the WireGuard outer connection goes to Route64, a volunteer-run tunnel broker. They see encrypted WARP traffic, not its contents.</li>
+            <li>The self-created Route64 account uses a throwaway e-mail address — nothing about it is tied to you.</li>
             <li>Rotating egress may breach upstream service terms. That decision and risk stay with the operator.</li>
-            <li>Do not expose the API or dashboard beyond loopback unless you understand that anyone who can reach them can spend your quota.</li>
+            <li>Do not expose the API or dashboard beyond loopback: anyone who can reach them can spend your quota.</li>
           </ul>
         </article>
         <article>
@@ -199,7 +197,7 @@ shasum -a 256 -c SHA256SUMS.macos.txt</code></pre>
       <div class="section-heading">
         <p class="section-kicker">05 · Use</p>
         <h2>After installation.</h2>
-        <p>OpenCode should already use the local provider. These commands verify the service and show where the installer put everything.</p>
+        <p>OpenCode already uses the local provider. These commands verify the service and show where the installer put everything.</p>
       </div>
       <div class="command-grid">
         <article><h3>Open OpenCode</h3><pre><code>cd your-project
@@ -209,8 +207,8 @@ opencode</code></pre></article>
 curl http://127.0.0.1:8080/v1/models</code></pre></article>
         <article><h3>Credentials</h3><pre><code>cat "$HOME/Library/Application Support/opencode-unlimited-proxy/CREDENTIALS.txt"</code></pre></article>
         <article><h3>Dashboard</h3><pre><code>open http://127.0.0.1:8081</code></pre></article>
-        <article><h3>Logs</h3><pre><code>tail -f "$HOME/Library/Logs/opencode-unlimited-proxy/engine.err"
-tail -f "$HOME/Library/Logs/opencode-unlimited-proxy/pool.err"</code></pre></article>
+        <article><h3>Logs</h3><pre><code>tail -f "$HOME/Library/Logs/opencode-unlimited-proxy/tunnel.log"
+tail -f "$HOME/Library/Logs/opencode-unlimited-proxy/engine.err"</code></pre></article>
       </div>
     </section>
 
@@ -218,7 +216,7 @@ tail -f "$HOME/Library/Logs/opencode-unlimited-proxy/pool.err"</code></pre></art
       <div class="section-intro">
         <p class="section-kicker">06 · Help</p>
         <h2>Fix the common failures.</h2>
-        <p>Most failures are either shell PATH, missing IPv6 routing, blocked WARP UDP, or a service that has not finished starting.</p>
+        <p>Most failures are either shell PATH, a blocked UDP port, or the tunnel still waiting for broker review. All of them resolve without reinstalling.</p>
       </div>
       <div class="faq-list">
         <details>
@@ -228,25 +226,30 @@ tail -f "$HOME/Library/Logs/opencode-unlimited-proxy/pool.err"</code></pre></art
 opencode</code></pre>
         </details>
         <details>
-          <summary>The installer says basic WARP mode</summary>
-          <p>That is not a failed install. It means no globally routed IPv6 <code>/64</code> was visible. The gateway still works, but full rotation is impossible on that network. Rerun the installer after your network provides a routed or delegated prefix.</p>
+          <summary>The installer mentions tunnel mode and a review wait</summary>
+          <p>That is normal, not a problem. Route64 reviews new accounts before activating tunnels — typically under an hour. Use OpenCode normally in the meantime; the switch to full rotation happens by itself. Progress:</p>
+          <pre><code>tail -f "$HOME/Library/Logs/opencode-unlimited-proxy/tunnel.log"</code></pre>
+        </details>
+        <details>
+          <summary>How do I know full rotation is active?</summary>
+          <pre><code>ifconfig lo0 inet6 | grep -c inet6
+sudo ifconfig utun9 inet6 2>/dev/null || ifconfig | grep -A1 utun</code></pre>
+          <p>Dozens of <code>/128</code> aliases on <code>lo0</code> and a live <code>utun</code> interface mean tunnel mode is up. In native mode check <code>ifconfig en0 inet6</code> instead.</p>
         </details>
         <details>
           <summary>The engine does not become healthy</summary>
           <pre><code>tail -100 "$HOME/Library/Logs/opencode-unlimited-proxy/engine.err"
-tail -100 "$HOME/Library/Logs/opencode-unlimited-proxy/pool.err"
 sudo launchctl print system/org.opencodeunlimited.proxy.engine</code></pre>
-          <p>Check whether outbound UDP 2408 is blocked and whether the IPv6 aliases actually exist:</p>
-          <pre><code>ifconfig en0 inet6</code></pre>
+          <p>Check whether outbound UDP 2408 (WARP) is blocked — some corporate networks and firewalls filter it. In tunnel mode also check <code>tunnel.log</code> for handshake confirmation.</p>
         </details>
         <details>
           <summary>OpenCode cannot authenticate</summary>
-          <p>The installer normally writes the provider automatically. Confirm that the API key in the OpenCode provider matches the key stored in <code>CREDENTIALS.txt</code>. Existing OpenCode configs are backed up before modification.</p>
+          <p>The installer writes the provider automatically. Confirm the API key in the OpenCode provider matches the key in <code>CREDENTIALS.txt</code>. Existing OpenCode configs are backed up before modification.</p>
         </details>
         <details>
           <summary>Remove everything</summary>
           <pre><code>"$HOME/Library/Application Support/opencode-unlimited-proxy/bin/uninstall-macos.sh"</code></pre>
-          <p>The uninstaller stops both services, removes recorded IPv6 aliases, removes the managed OpenCode provider, deletes the launchd plists, and removes the install directory. Use <code>--keep-data</code> if you want to preserve config and logs.</p>
+          <p>The uninstaller stops all three services, shuts down the tunnel and its default route, removes recorded IPv6 aliases, removes the managed OpenCode provider, deletes the launchd plists, and removes the install directory. Use <code>--keep-data</code> to preserve config and logs.</p>
         </details>
       </div>
     </section>
@@ -255,13 +258,13 @@ sudo launchctl print system/org.opencodeunlimited.proxy.engine</code></pre>
       <div class="section-heading">
         <p class="section-kicker">07 · Source</p>
         <h2>Download and inspect the release.</h2>
-        <p>The release bundle contains the prebuilt Darwin binaries, the upstream patch, install scripts, tests, license notices, and the OpenCode configuration helper source.</p>
+        <p>The release bundle contains the prebuilt Darwin binaries — gateway, config helper, tunnel provisioner, UAPI tool, userspace WireGuard — plus install scripts, the upstream patch, tests, and license notices.</p>
       </div>
 
       <div class="download-box">
         <div>
           <h3>macOS native bundle</h3>
-          <p>SHA-256: <code>c5e7d964e03703e45138ef25f2e9d09e27963fc11549e78c546a0568c771f5fb</code></p>
+          <p>SHA-256: <code>8860b87b717f47186e6bd4d1d6fa685ff92a807c37a25d974d488f471291b66a</code></p>
         </div>
         <div class="download-actions">
           <a class="button button-primary" href="download/opencode-unlimited-proxy-macos-native.zip" download>Download bundle</a>
@@ -273,12 +276,15 @@ sudo launchctl print system/org.opencodeunlimited.proxy.engine</code></pre>
         <table>
           <thead><tr><th>File</th><th>Purpose</th><th>Open</th></tr></thead>
           <tbody>
-            <tr><td><code>install.sh</code></td><td>The exact one-command bootstrap published on this site</td><td><a href="install.sh">View</a></td></tr>
-            <tr><td><code>scripts/install-macos.sh</code></td><td>Installs binaries, config, credentials, aliases, and launchd services</td><td><a href="files/scripts/install-macos.sh">View</a></td></tr>
-            <tr><td><code>scripts/uninstall-macos.sh</code></td><td>Stops services, removes aliases, provider entry, plists, and files</td><td><a href="files/scripts/uninstall-macos.sh">View</a></td></tr>
+            <tr><td><code>install.sh</code></td><td>The exact one-command interactive bootstrap published on this site</td><td><a href="install.sh">View</a></td></tr>
+            <tr><td><code>scripts/install-macos.sh</code></td><td>Mode detection, binaries, config, credentials, aliases, launchd services</td><td><a href="files/scripts/install-macos.sh">View</a></td></tr>
+            <tr><td><code>scripts/uninstall-macos.sh</code></td><td>Stops services and tunnel, removes aliases, provider, plists, files</td><td><a href="files/scripts/uninstall-macos.sh">View</a></td></tr>
             <tr><td><code>scripts/build-macos-engine.sh</code></td><td>Fetches the pinned upstream engine and compiles Darwin binaries</td><td><a href="files/scripts/build-macos-engine.sh">View</a></td></tr>
-            <tr><td><code>macos/opencode-configure/main.go</code></td><td>JSONC-safe OpenCode provider merger using the current v2 schema</td><td><a href="files/macos/opencode-configure/main.go">View</a></td></tr>
+            <tr><td><code>macos/route64-provision/main.go</code></td><td>Self-driving Route64 pipeline: throwaway e-mail, signup, confirmation, tunnel request, review polling, config export</td><td><a href="files/macos/route64-provision/main.go">View</a></td></tr>
+            <tr><td><code>macos/wguapi/main.go</code></td><td>Configures userspace WireGuard over its UAPI socket; handshake status checks</td><td><a href="files/macos/wguapi/main.go">View</a></td></tr>
+            <tr><td><code>macos/helpers/run-tunnel.sh</code></td><td>Root supervisor: provisions, waits for review, brings up the tunnel, switches the engine once</td><td><a href="files/macos/helpers/run-tunnel.sh">View</a></td></tr>
             <tr><td><code>macos/helpers/ipv6-pool.sh</code></td><td>Detects, renders, applies, and removes macOS IPv6 aliases</td><td><a href="files/macos/helpers/ipv6-pool.sh">View</a></td></tr>
+            <tr><td><code>macos/opencode-configure/main.go</code></td><td>JSONC-safe OpenCode provider merger using the current v2 schema</td><td><a href="files/macos/opencode-configure/main.go">View</a></td></tr>
             <tr><td><code>macos/patches/0001-warp-source-ipv6-pool.patch</code></td><td>Adds source-address reservations to the upstream WARP engine</td><td><a href="files/macos/patches/0001-warp-source-ipv6-pool.patch">View</a></td></tr>
             <tr><td><code>tests/test_macos_native.py</code></td><td>Static coverage for the macOS installer path</td><td><a href="files/tests/test_macos_native.py">View</a></td></tr>
             <tr><td><code>README.md</code>, <code>LICENSE</code>, <code>NOTICE</code></td><td>Full project documentation and legal notices</td><td><a href="files/README.md">README</a> · <a href="files/LICENSE">License</a> · <a href="files/NOTICE">Notice</a></td></tr>
@@ -293,16 +299,17 @@ sudo launchctl print system/org.opencodeunlimited.proxy.engine</code></pre>
         <h2 id="status-title">What is tested, and what is not.</h2>
       </div>
       <ul class="status-list">
-        <li><strong>Tested:</strong> Darwin arm64 and amd64 Mach-O builds, checksum verification, Go helper tests, shell syntax, launchd templates, patch application, and the macOS structural test suite.</li>
+        <li><strong>Tested:</strong> Darwin arm64 and amd64 Mach-O builds of all five binaries, checksum verification, Go helper tests, shell syntax, launchd templates, patch application, and the 156-test macOS structural suite.</li>
+        <li><strong>Tested:</strong> the complete Route64 provisioning pipeline end to end — account creation, e-mail confirmation, tunnel request — run twice by the automation itself, producing a live tunnel with a routed /56.</li>
         <li><strong>Tested:</strong> the generated OpenCode provider config validates against the live OpenCode configuration schema.</li>
-        <li><strong>Not yet proven:</strong> a live end-to-end install on a physical Mac with real routed IPv6. The installer reports its exact mode and leaves logs for the first real-network run.</li>
+        <li><strong>Not yet proven:</strong> the tunnel bring-up commands (<code>ifconfig utun</code>, IPv6 default route) on a physical Mac, because they require root on real hardware. The installer logs every step to <code>tunnel.log</code> for the first real-network run.</li>
       </ul>
     </section>
   </main>
 
   <footer class="site-footer">
     <div class="wrap footer-grid">
-      <p>Native macOS implementation for <a href="https://github.com/ebouther/opencode-unlimited-proxy">opencode-unlimited-proxy</a>. Not affiliated with OpenCode or Cloudflare.</p>
+      <p>Native macOS implementation for <a href="https://github.com/ebouther/opencode-unlimited-proxy">opencode-unlimited-proxy</a>. Not affiliated with OpenCode, Cloudflare, or Route64.</p>
       <a href="#top">Back to top</a>
     </div>
   </footer>

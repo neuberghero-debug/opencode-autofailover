@@ -7,8 +7,10 @@ PREFIX="$HOME/Library/Application Support/$APP_NAME"
 LOG_DIR="$HOME/Library/Logs/$APP_NAME"
 POOL_LABEL="org.opencodeunlimited.proxy.ipv6-pool"
 ENGINE_LABEL="org.opencodeunlimited.proxy.engine"
+TUNNEL_LABEL="org.opencodeunlimited.proxy.tunnel"
 POOL_PLIST="/Library/LaunchDaemons/$POOL_LABEL.plist"
 ENGINE_PLIST="/Library/LaunchDaemons/$ENGINE_LABEL.plist"
+TUNNEL_PLIST="/Library/LaunchDaemons/$TUNNEL_LABEL.plist"
 
 BINARY=""
 CONFIG_HELPER=""
@@ -23,6 +25,8 @@ SOURCE_COUNT=64
 IPV6_PREFIX="auto"
 IFACE=""
 ALLOW_SHARED=0
+BROKER="route64"
+ROUTE64_POP=47
 ACCEPT_TOS=0
 NO_START=0
 NO_WEBUI=0
@@ -49,6 +53,9 @@ assigns IPv6 aliases as root through launchd, and runs the engine as the user.
   --source-count N      IPv6 aliases to assign (1-512, default: 64)
   --ipv6-prefix PREFIX  Routed /64, or auto (default: auto)
   --interface IFACE     Interface for aliases (default: IPv6 default route)
+  --broker NAME         IPv6 broker when no routed /64 exists: route64|none
+                        (default: route64 when the tunnel binaries ship)
+  --route64-pop ID      Route64 PoP interface id (default: 47, Frankfurt)
   --allow-shared-egress Continue without a routed /64; WARP works but does not rotate blocks
   --accept-tos          Required: accept Cloudflare's terms
   --no-webui            Disable the dashboard
@@ -75,7 +82,9 @@ while (($#)); do
         --source-count) SOURCE_COUNT="${2:?missing N}"; shift 2 ;;
         --ipv6-prefix) IPV6_PREFIX="${2:?missing PREFIX}"; shift 2 ;;
         --interface) IFACE="${2:?missing IFACE}"; shift 2 ;;
-        --allow-shared-egress) ALLOW_SHARED=1; shift ;;
+        --broker) BROKER="${2:?missing NAME}"; shift 2 ;;
+        --route64-pop) ROUTE64_POP="${2:?missing ID}"; shift 2 ;;
+        --allow-shared-egress) ALLOW_SHARED=1; BROKER="none"; shift ;;
         --accept-tos) ACCEPT_TOS=1; shift ;;
         --no-webui) NO_WEBUI=1; shift ;;
         --no-configure-opencode) CONFIGURE_OPENCODE=0; shift ;;
@@ -144,8 +153,28 @@ fi
 if [[ -n "$IPV6_PREFIX" && -z "$IFACE" ]]; then
     IFACE="$(route -n get -inet6 default 2>/dev/null | awk '/interface:/{print $2; exit}')"
 fi
-if [[ -z "$IPV6_PREFIX" && "$ALLOW_SHARED" != 1 ]]; then
-    fail "no routed global /64 detected. Pass --ipv6-prefix 2001:db8:...::/64, or --allow-shared-egress for non-rotating WARP"
+
+host_arch="$(uname -m)"
+[[ "$host_arch" == "aarch64" ]] && host_arch="arm64"
+[[ "$host_arch" == "x86_64" ]] && host_arch="amd64"
+
+MODE="native"
+if [[ -z "$IPV6_PREFIX" ]]; then
+    if [[ "$ALLOW_SHARED" == 1 || "$BROKER" == "none" ]]; then
+        MODE="shared"
+    else
+        tunnel_ok=1
+        for tool in wireguard-go wguapi route64-provision; do
+            [[ -x "$ROOT/dist/macos/$tool-$host_arch" ]] || tunnel_ok=0
+        done
+        if [[ "$tunnel_ok" == 1 ]]; then
+            MODE="tunnel"
+            info "No native routed /64 — enabling the automatic Route64 WireGuard broker path"
+        else
+            MODE="shared"
+            printf 'WARNING: tunnel binaries missing in dist/macos; falling back to shared egress\n' >&2
+        fi
+    fi
 fi
 [[ -n "$IFACE" ]] || IFACE="$(route -n get default 2>/dev/null | awk '/interface:/{print $2; exit}')"
 [[ -n "$IFACE" ]] || fail "cannot determine a network interface; pass --interface"
@@ -166,6 +195,19 @@ if [[ -n "$CONFIG_HELPER" ]]; then
     install -m 0755 "$CONFIG_HELPER" "$PREFIX/bin/opencode-configure"
     xattr -d com.apple.quarantine "$PREFIX/bin/opencode-configure" 2>/dev/null || true
 fi
+if [[ "$MODE" == "tunnel" ]]; then
+    install -m 0755 "$ROOT/macos/helpers/run-tunnel.sh" "$PREFIX/bin/run-tunnel.sh"
+    for tool in wireguard-go wguapi route64-provision; do
+        install -m 0755 "$ROOT/dist/macos/$tool-$host_arch" "$PREFIX/bin/$tool"
+        xattr -d com.apple.quarantine "$PREFIX/bin/$tool" 2>/dev/null || true
+    done
+    sed -i '' \
+        -e "s|__ROOT__|$(escape_sed "$PREFIX")|" \
+        -e "s|__ENGINE_LABEL__|$ENGINE_LABEL|" \
+        "$PREFIX/bin/run-tunnel.sh"
+    mkdir -p "$PREFIX/route64"
+    printf '%s\n' "$ROUTE64_POP" > "$PREFIX/route64/pop"
+fi
 sed -i '' "s|__ROOT__|$(escape_sed "$PREFIX")|" "$PREFIX/bin/run-engine.sh"
 xattr -d com.apple.quarantine "$PREFIX/bin/opencode2api" 2>/dev/null || true
 
@@ -179,30 +221,41 @@ if [[ -n "$IPV6_PREFIX" ]]; then
     done < "$PREFIX/source-pool.tsv"
 else
     : > "$PREFIX/source-pool.tsv"
-    printf 'WARNING: shared-egress fallback installed; WARP will run, but all exits share one quota block.\n' >&2
+    if [[ "$MODE" == "shared" ]]; then
+        printf 'WARNING: shared-egress fallback installed; WARP will run, but all exits share one quota block.\n' >&2
+    fi
 fi
 
 webui_enabled=true
 ((NO_WEBUI)) && webui_enabled=false
+# config.template.json keeps the __SOURCE_IPV6_POOL__ marker so the tunnel
+# supervisor can render the routed pool into config.json once provisioned.
 sed \
     -e "s|__API_PORT__|$API_PORT|g" \
     -e "s|__WEBUI_PORT__|$WEBUI_PORT|g" \
     -e "s|__WEBUI_ENABLED__|$webui_enabled|g" \
     -e "s|__POOL_SIZE__|$POOL_SIZE|g" \
-    -e "s|__SOURCE_IPV6_POOL__|$source_json|" \
     -e "s|__API_KEY__|$(escape_sed "$API_KEY")|" \
     -e "s|__WEBUI_USER__|$(escape_sed "$WEBUI_USER")|" \
     -e "s|__WEBUI_PASSWORD__|$(escape_sed "$WEBUI_PASSWORD")|" \
-    "$ROOT/macos/config.json.template" > "$PREFIX/config.json"
-chmod 600 "$PREFIX/config.json"
+    "$ROOT/macos/config.json.template" > "$PREFIX/config.template.json"
+sed "s|__SOURCE_IPV6_POOL__|$source_json|" "$PREFIX/config.template.json" > "$PREFIX/config.json"
+chmod 600 "$PREFIX/config.template.json" "$PREFIX/config.json"
 
-for pair in "pool:$POOL_PLIST" "engine:$ENGINE_PLIST"; do
+plists=("engine:$ENGINE_PLIST")
+if [[ "$MODE" == "native" ]]; then
+    plists=("pool:$POOL_PLIST" "engine:$ENGINE_PLIST")
+elif [[ "$MODE" == "tunnel" ]]; then
+    plists=("tunnel:$TUNNEL_PLIST" "engine:$ENGINE_PLIST")
+fi
+for pair in "${plists[@]}"; do
     kind="${pair%%:*}"; dest="${pair#*:}"
     template="$ROOT/macos/launchd/$kind.plist.template"
     tmp="$PREFIX/$kind.plist"
     sed \
         -e "s|__POOL_LABEL__|$POOL_LABEL|" \
         -e "s|__ENGINE_LABEL__|$ENGINE_LABEL|" \
+        -e "s|__TUNNEL_LABEL__|$TUNNEL_LABEL|" \
         -e "s|__ROOT__|$(escape_sed "$PREFIX")|g" \
         -e "s|__LOG_DIR__|$(escape_sed "$LOG_DIR")|g" \
         -e "s|__USER__|$(escape_sed "$USER")|" \
@@ -212,12 +265,16 @@ for pair in "pool:$POOL_PLIST" "engine:$ENGINE_PLIST"; do
 done
 
 info "Applying IPv6 aliases and starting launchd services"
-sudo "$PREFIX/bin/ipv6-pool.sh" apply "$PREFIX/source-pool.tsv"
+if [[ "$MODE" == "native" ]]; then
+    sudo "$PREFIX/bin/ipv6-pool.sh" apply "$PREFIX/source-pool.tsv"
+fi
 sudo launchctl bootout system "$POOL_PLIST" 2>/dev/null || true
 sudo launchctl bootout system "$ENGINE_PLIST" 2>/dev/null || true
+sudo launchctl bootout system "$TUNNEL_PLIST" 2>/dev/null || true
 if [[ "$NO_START" != 1 ]]; then
-    sudo launchctl bootstrap system "$POOL_PLIST"
-    sudo launchctl bootstrap system "$ENGINE_PLIST"
+    for pair in "${plists[@]}"; do
+        sudo launchctl bootstrap system "${pair#*:}"
+    done
 fi
 
 cat > "$PREFIX/CREDENTIALS.txt" <<CREDS
@@ -259,6 +316,12 @@ if [[ "$NO_START" != 1 ]]; then
     fi
 fi
 
+mode_desc="$MODE"
+case "$MODE" in
+    native) mode_desc="native routed /64 ($IPV6_PREFIX on $IFACE, $SOURCE_COUNT aliases)" ;;
+    tunnel) mode_desc="Route64 WireGuard tunnel — provisioning in background, IPv6 rotation activates automatically once the broker finishes (usually < 60 min)" ;;
+    shared) mode_desc="shared egress (no routed /64 — WARP runs but does not rotate blocks)" ;;
+esac
 cat <<DONE
 
 Installed: $PREFIX
@@ -268,7 +331,7 @@ WebUI:     http://127.0.0.1:$WEBUI_PORT
 User:      $WEBUI_USER
 Password:  $WEBUI_PASSWORD
 
-IPv6 pool: ${IPV6_PREFIX:-shared egress} on ${IFACE:-unknown} ($SOURCE_COUNT aliases requested)
+Mode:      $mode_desc
 OpenCode:  $opencode_config_status
 Logs:      $LOG_DIR
 Uninstall: $PREFIX/bin/uninstall-macos.sh

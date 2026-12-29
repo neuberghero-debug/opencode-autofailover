@@ -251,10 +251,17 @@ Running the bootstrap is the acceptance step.
 - If a globally routed IPv6 `/64` is visible, the installer generates concrete
   addresses in it and assigns them with `ifconfig <iface> inet6 alias ...`.
   Each WARP exit can then reserve one outer source address.
-- If no routed `/64` is visible, it still installs in basic WARP mode. The
-  local gateway works, but every exit shares the same quota block. When the
-  network later provides a routed `/64`, rerunning the same command switches
-  the installation back to full rotation.
+- If no routed `/64` is visible, a third LaunchDaemon takes over: it creates
+  a free Route64 account entirely by itself (throwaway address, e-mail
+  confirmation, WireGuard tunnel request), waits out the broker's new-account
+  review (usually under an hour), brings the tunnel up with the bundled
+  `wireguard-go` binary on a `utun` device, assigns addresses from the routed
+  `/56` on `lo0`, rewrites `config.json`, and restarts the engine once into
+  rotating mode. The gateway runs in basic WARP mode during the wait — no
+  user action is required at any point.
+- If the tunnel binaries are missing or `--allow-shared-egress` is passed,
+  the installer falls back to basic WARP mode: every exit then shares one
+  quota block.
 - If OpenCode already exists, its config is merged rather than replaced. The
   previous file is backed up next to the config. An existing `model` choice is
   left alone; a new config uses `opencode-unlimited-proxy/beam-free`.
@@ -287,8 +294,11 @@ Useful variations:
 # A delegated prefix routed to the Mac but not configured on it.
 ./scripts/install-macos.sh --accept-tos   --ipv6-prefix 2001:db8:1234:5600::/64 --interface en0
 
-# Basic mode without claiming that one shared egress rotates quota blocks.
+# Skip the automatic Route64 broker and stay on shared WARP egress.
 ./scripts/install-macos.sh --accept-tos --allow-shared-egress
+
+# Pick a different Route64 PoP for the auto-provisioned tunnel (47 = Frankfurt).
+./scripts/install-macos.sh --accept-tos --route64-pop 47
 
 # Install the service but leave OpenCode's config untouched.
 ./scripts/install-macos.sh --accept-tos --no-configure-opencode
@@ -861,7 +871,7 @@ NOTICE                       third-party attribution
 ## Development
 
 ```bash
-python3 -m unittest discover -s tests -v   # 154 tests, no dependencies, no stack
+python3 -m unittest discover -s tests -v   # 156 tests, no dependencies, no stack
 ```
 
 The tests cover the pool generator, the de-duplicator's decision logic, and the
