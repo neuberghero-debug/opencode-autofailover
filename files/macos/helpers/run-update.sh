@@ -62,7 +62,7 @@ if ! unzip -q "$work/$ZIP_NAME" -d "$work/extract"; then
     log "archive failed to unpack; aborting this run"
     exit 0
 fi
-pkg="$(find "$work/extract" -maxdepth 2 -name install-macos.sh -path '*/scripts/*' | head -1)"
+pkg="$(find "$work/extract" -maxdepth 3 -name install-macos.sh -path '*/scripts/*' | head -1)"
 if [[ -z "$pkg" ]]; then
     log "archive does not contain scripts/install-macos.sh; aborting"
     exit 0
