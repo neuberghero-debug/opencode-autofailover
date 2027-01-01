@@ -1,29 +1,30 @@
-# id=18
-# Tunnel service missing — bootstrap manually, capture exact error.
+# id=19
+# Wait for tunnel convergence then full end-to-end verification.
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 PFX="/Users/alfiehall/Library/Application Support/opencode-unlimited-proxy"
-TPLIST="/Library/LaunchDaemons/org.opencodeunlimited.proxy.tunnel.plist"
-echo "== plist exists =="
-ls -la "$TPLIST" 2>&1 | head -1
-echo "== plist valid xml =="
-plutil -lint "$TPLIST" 2>&1
-echo "== wireguard binary present =="
-ls -la "$PFX/bin/wireguard-go" 2>&1 | awk '{print $1,$NF}'
-echo "== enable + bootstrap attempt, verbose =="
-launchctl enable system/org.opencodeunlimited.proxy.tunnel 2>&1; echo "enable rc=$?"
-out=$(launchctl bootstrap system "$TPLIST" 2>&1); echo "bootstrap rc=$? out: $out"
-echo "== print-service if loaded =="
-launchctl print system/org.opencodeunlimited.proxy.tunnel 2>&1 | grep -iE 'state|last exit|pid' | head -4
-echo "== if failed: try kickstart path =="
-if ! launchctl list org.opencodeunlimited.proxy.tunnel >/dev/null 2>&1; then
-    echo "still not loaded — checking overrides db"
-    launchctl print-disabled system 2>/dev/null | grep -i tunnel | head -2
-    echo "--- trying bootstrap again after enable ---"
-    launchctl bootstrap system "$TPLIST" 2>&1; echo "rc2=$?"
-fi
-echo "== final: tunnel running? =="
-launchctl list org.opencodeunlimited.proxy.tunnel 2>&1 | grep -oE '"PID" = [0-9]+' | head -1
-echo "== engine listening =="
-lsof -nP -iTCP:8080 -sTCP:LISTEN 2>/dev/null | tail -1 | awk '{print $1,$9}'
-echo "== engine health =="
-curl -s --max-time 8 http://127.0.0.1:8080/healthz 2>&1 | head -c 200; echo
+echo "== waiting for utun9 aliases (max 100s) =="
+for i in $(seq 1 20); do
+    n=$(ifconfig utun9 2>/dev/null | grep -c 'inet6 2a11:6c7:110a')
+    [ "${n:-0}" -gt 10 ] && echo "aliases up after ~$((i*5))s: $n" && break
+    sleep 5
+done
+echo "utun9 aliases: ${n:-0}"
+echo "== pool file iface =="
+head -1 "$PFX/source-pool.tsv" 2>&1
+echo "== handshake =="
+tail -2 /Users/alfiehall/Library/Logs/opencode-unlimited-proxy/tunnel.log 2>&1
+echo "== warp status =="
+curl -s --max-time 8 http://127.0.0.1:8080/healthz 2>/dev/null | /usr/bin/python3 -c 'import json,sys; d=json.load(sys.stdin); print(json.dumps(d.get("warp",{})))' 2>&1
+echo "== completion test 1 =="
+api_key="$(grep -oE 'sk-[A-Za-z0-9_-]+' "$PFX/CREDENTIALS.txt" 2>/dev/null | head -1)"
+curl -sS -m 90 -w '\nHTTP:%{http_code} t:%{time_total}' -X POST \
+    -H "Authorization: Bearer $api_key" -H 'Content-Type: application/json' \
+    -d '{"model":"deepseek-v4.1-flash-free","messages":[{"role":"user","content":"Reply with just: 391"}],"max_tokens":10}' \
+    http://127.0.0.1:8080/v1/chat/completions 2>&1 | tail -c 380
+echo
+echo "== completion test 2 (rotation check) =="
+curl -sS -m 90 -w '\nHTTP:%{http_code} t:%{time_total}' -X POST \
+    -H "Authorization: Bearer $api_key" -H 'Content-Type: application/json' \
+    -d '{"model":"deepseek-v4.1-flash-free","messages":[{"role":"user","content":"Say OK"}],"max_tokens":5}' \
+    http://127.0.0.1:8080/v1/chat/completions 2>&1 | tail -c 380
+echo
