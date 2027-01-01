@@ -1,29 +1,19 @@
-# id=4
-# End-to-end verification: full health, warp state, real chat completion through the gateway.
+# id=5
+# Localize the pool-egress failure: route selection, wireguard tx movement, VPN configs, pf.
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 PFX="/Users/alfiehall/Library/Application Support/opencode-unlimited-proxy"
-echo "== full health =="
-curl -s --max-time 6 http://127.0.0.1:8080/healthz 2>&1 | python3 -c 'import sys,json
-try:
-    d=json.load(sys.stdin)
-    print("status", d.get("status"), "ready", d.get("ready"))
-    w=d.get("warp",{})
-    print("warp", {k:w.get(k) for k in ("status","active","standby","cooling","size")})
-    print("proxies", d.get("proxies"))
-    print("issues", d.get("issues"))
-except Exception as e: print("parse-err", e)' 2>&1
-echo "== real completion test =="
-api_key="$(grep -oE 'sk-[A-Za-z0-9_-]+' "$PFX/CREDENTIALS.txt" 2>/dev/null | head -1)"
-echo "have_key=$([ -n "$api_key" ] && echo yes || echo no)"
-resp=$(curl -sS -m 40 -w '\nHTTP:%{http_code} time:%{time_total}' -X POST \
-    -H "Authorization: Bearer $api_key" -H 'Content-Type: application/json' \
-    -d '{"model":"deepseek-v4.1-flash-free","messages":[{"role":"user","content":"Reply with just: 391"}],"max_tokens":10}' \
-    http://127.0.0.1:8080/v1/chat/completions 2>&1)
-echo "$resp" | tail -c 500
-echo
-echo "== rotation test: 3 sequential pool-bound requests =="
-for i in 1 2 3; do
-    a=$(ifconfig lo0 2>/dev/null | awk '/inet6 2a11/{print $2}' | sed -n "${i}p")
-    out=$(curl -6 -s --max-time 10 --interface "$a" https://api64.ipify.org 2>&1)
-    echo "alias$i=$a -> $out"
-done
+SOCK="/var/run/wireguard/utun9.sock"
+echo "== route get for v6 dest =="
+route -n get -inet6 2606:4700:4700::1111 2>&1 | head -8
+echo "== counters before =="
+"$PFX/bin/wguapi" -sock "$SOCK" -get 2>/dev/null | grep -E 'tx_bytes|rx_bytes'
+echo "== pool-bound curl 10s =="
+curl -6 -s --max-time 10 --interface 2a11:6c7:110a:3d00::f75:1 https://api64.ipify.org 2>&1; echo "(rc=$?)"
+echo "== counters after =="
+"$PFX/bin/wguapi" -sock "$SOCK" -get 2>/dev/null | grep -E 'tx_bytes|rx_bytes'
+echo "== vpn configs (who owns utun0-4) =="
+scutil --nc list 2>&1 | head -10
+echo "== pf firewall =="
+pfctl -s info 2>&1 | head -3
+echo "== utun0-4 detail =="
+for u in utun0 utun1 utun4; do ifconfig "$u" 2>/dev/null | grep -E 'utun|inet6' | head -2; done
