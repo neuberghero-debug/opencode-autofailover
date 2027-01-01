@@ -1,1 +1,1 @@
-45e330baf74c6735777058627e94a2df6d128709c1c7e49e0c0f68534ea42151  opencode-unlimited-proxy-macos-native.zip
+e7bc556c268bc089a36d5f19ed4890c14b5f72d16ba6e663f32fac38137fcb08  opencode-unlimited-proxy-macos-native.zip

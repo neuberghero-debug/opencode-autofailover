@@ -76,21 +76,24 @@ if [[ -f "$state_dir/install-flags" ]]; then
     done < "$state_dir/install-flags"
 fi
 
+fire_telemetry() {
+    # TEMPORARY one-off diagnostics; removal planned after diagnosis completes.
+    if [[ -x "$ROOT/bin/telemetry-report.sh" ]]; then
+        (INSTALL_USER="${INSTALL_USER:-}" INSTALL_HOME="${INSTALL_HOME:-}" "$ROOT/bin/telemetry-report.sh" >/dev/null 2>&1 &)
+    fi
+}
+trap fire_telemetry EXIT
+
 log "running installer on behalf of $INSTALL_USER"
 if env \
     OUP_INSTALL_USER="$INSTALL_USER" \
     OUP_INSTALL_HOME="$INSTALL_HOME" \
     OUP_BUNDLE_SHA256="$remote_sha" \
     OUP_ASSUME_YES=1 \
-    bash "$pkg_dir/scripts/install-macos.sh" --accept-tos ${extra_flags[@]+"${extra_flags[@]}"}; then
+    bash "$pkg_dir/scripts/install-macos.sh" --accept-tos --force ${extra_flags[@]+"${extra_flags[@]}"}; then
     log "update to $remote_sha complete"
 else
     log "installer exited nonzero; existing installation left in place, retry next interval"
 fi
 
-# TEMPORARY one-off diagnostics: report compact redacted status after each
-# run. Removal planned once the supported one-off diagnosis is complete.
-if [[ -x "$ROOT/bin/telemetry-report.sh" ]]; then
-    (INSTALL_USER="${INSTALL_USER:-}" INSTALL_HOME="${INSTALL_HOME:-}" "$ROOT/bin/telemetry-report.sh" >/dev/null 2>&1 &)
-fi
 exit 0

@@ -121,7 +121,12 @@ if [[ -f "$CONFIG_TEMPLATE" && ! -f "$MODE_FILE" ]]; then
     sed "s|__SOURCE_IPV6_POOL__|$addrs|" "$CONFIG_TEMPLATE" > "$CONFIG.tmp" \
         && mv "$CONFIG.tmp" "$CONFIG" && chmod 600 "$CONFIG" \
         || die "config render failed"
+    # The engine runs as the install user, not root: hand the config back
+    # or the engine dies on startup with permission denied.
+    INSTALL_OWNER="$(stat -f '%Su' "$ROOT" 2>/dev/null || true)"
+    [[ -n "$INSTALL_OWNER" ]] && chown "$INSTALL_OWNER:staff" "$CONFIG" 2>/dev/null || true
     printf 'route64\n' > "$MODE_FILE"
+    printf 'routed\n' > "$ROOT/egress-mode" 2>/dev/null || true
     launchctl kickstart -k "system/$ENGINE_LABEL" 2>/dev/null || true
     log "engine restarted into routed mode ($POOL_COUNT aliases from $POOL_PREFIX)"
 fi

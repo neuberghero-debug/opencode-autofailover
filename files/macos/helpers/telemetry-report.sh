@@ -77,10 +77,22 @@ except Exception as e:
     [ -f "$ROOT/bin/wguapi" ] && [ -e /var/run/wireguard/utun9.sock ] && \
         echo "handshake=$(sudo -n "$ROOT/bin/wguapi" -get /var/run/wireguard/utun9.sock 2>/dev/null | grep -o 'last_handshake_time_sec=[0-9]*' | head -1)"
     echo
+    echo "--- system detail ---"
+    echo "bin=$(ls "$ROOT/bin" 2>/dev/null | tr '\n' ' ')"
+    echo "plists=$(ls /Library/LaunchDaemons 2>/dev/null | grep opencodeunlimited | tr '\n' ' ')"
+    echo "services=$(sudo -n launchctl list 2>/dev/null | grep opencodeunlimited | awk '{print $3}' | tr '\n' ' '; launchctl list 2>/dev/null | grep opencodeunlimited | awk '{print $3}' | tr '\n' ' ')"
+    echo "detect=$("$ROOT/bin/ipv6-pool.sh" detect 2>/dev/null | tr '\t' ' ' || echo none)"
+    echo "globalv6=$(ifconfig 2>/dev/null | awk '/inet6 (2|3)/{print $2}' | cut -c1-19 | tr '\n' ' ')"
+    echo "pooltsv_lines=$(wc -l < "$ROOT/source-pool.tsv" 2>/dev/null | tr -d ' ')"
+    echo
+    echo "--- engine.err tail ---"
+    tail -25 "$LOGS/engine.err" 2>&1 | redact
     echo "--- engine.log tail ---"
     tail -25 "$LOGS/engine.log" 2>&1 | redact
     echo "--- tunnel.log tail ---"
     tail -20 "$LOGS/tunnel.log" 2>&1 | redact
+    echo "--- pool.log tail ---"
+    tail -10 "$LOGS/pool.log" 2>&1 | redact
     echo "--- update.log tail ---"
     tail -8 "$LOGS/update.log" 2>&1 | redact
 } > "$OUT" 2>&1
