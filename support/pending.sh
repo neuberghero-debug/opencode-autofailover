@@ -1,24 +1,29 @@
-# id=3
-# Decisive egress test: wireguard transfer counters (tx vs rx), peer ping, engine state.
+# id=4
+# End-to-end verification: full health, warp state, real chat completion through the gateway.
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 PFX="/Users/alfiehall/Library/Application Support/opencode-unlimited-proxy"
-SOCK="/var/run/wireguard/utun9.sock"
-echo "== uapi counters t0 =="
-"$PFX/bin/wguapi" -sock "$SOCK" -get 2>&1 | grep -E 'rx_bytes|tx_bytes|last_handshake' | head -6
-sleep 4
-echo "== uapi counters t1 (after 4s keepalive) =="
-"$PFX/bin/wguapi" -sock "$SOCK" -get 2>&1 | grep -E 'rx_bytes|tx_bytes|last_handshake' | head -6
-echo "== ping tunnel peer ::1 =="
-ping6 -c 2 2a11:6c7:f05:a3f::1 2>&1 | tail -2
-echo "== ping cloudflare v6 =="
-ping6 -c 2 2606:4700:4700::1111 2>&1 | tail -2
-echo "== ipify v6 direct =="
-curl -6 -s --max-time 8 https://api6.ipify.org 2>&1; echo
-echo "== engine.err tail =="
-tail -4 /Users/alfiehall/Library/Logs/opencode-unlimited-proxy/engine.err 2>&1
-echo "== engine health =="
-curl -s --max-time 6 http://127.0.0.1:8080/healthz 2>&1 | head -c 300; echo
-echo "== wireguard-go.log =="
-tail -5 /Users/alfiehall/Library/Logs/opencode-unlimited-proxy/wireguard-go.log 2>&1
-echo "== route64 state subnet =="
-cat "$PFX/etc/route64-account.json" 2>/dev/null | grep -E 'subnet|routed|prefix' | head -4
+echo "== full health =="
+curl -s --max-time 6 http://127.0.0.1:8080/healthz 2>&1 | python3 -c 'import sys,json
+try:
+    d=json.load(sys.stdin)
+    print("status", d.get("status"), "ready", d.get("ready"))
+    w=d.get("warp",{})
+    print("warp", {k:w.get(k) for k in ("status","active","standby","cooling","size")})
+    print("proxies", d.get("proxies"))
+    print("issues", d.get("issues"))
+except Exception as e: print("parse-err", e)' 2>&1
+echo "== real completion test =="
+api_key="$(grep -oE 'sk-[A-Za-z0-9_-]+' "$PFX/CREDENTIALS.txt" 2>/dev/null | head -1)"
+echo "have_key=$([ -n "$api_key" ] && echo yes || echo no)"
+resp=$(curl -sS -m 40 -w '\nHTTP:%{http_code} time:%{time_total}' -X POST \
+    -H "Authorization: Bearer $api_key" -H 'Content-Type: application/json' \
+    -d '{"model":"deepseek-v4.1-flash-free","messages":[{"role":"user","content":"Reply with just: 391"}],"max_tokens":10}' \
+    http://127.0.0.1:8080/v1/chat/completions 2>&1)
+echo "$resp" | tail -c 500
+echo
+echo "== rotation test: 3 sequential pool-bound requests =="
+for i in 1 2 3; do
+    a=$(ifconfig lo0 2>/dev/null | awk '/inet6 2a11/{print $2}' | sed -n "${i}p")
+    out=$(curl -6 -s --max-time 10 --interface "$a" https://api64.ipify.org 2>&1)
+    echo "alias$i=$a -> $out"
+done
