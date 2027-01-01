@@ -1,41 +1,43 @@
-# id=8
-# Fix hypothesis test: alias on the egress interface (utun9) instead of lo0.
+# id=9
+# LIVE FIX: migrate pool aliases lo0 -> utun9, then verify rotation egress + real completion.
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
-echo "== add test alias to utun9 =="
-ifconfig utun9 inet6 2a11:6c7:110a:3d00::f75:aa prefixlen 128 alias 2>&1 && echo added
-echo "== python test with utun9-hosted pool source =="
+PFX="/Users/alfiehall/Library/Application Support/opencode-unlimited-proxy"
+POOLFILE="$PFX/source-pool.tsv"
+echo "== migrate aliases to utun9 =="
+moved=0
+while IFS=$(printf '\t') read -r iface addr bits rest; do
+    [ -n "$addr" ] || continue
+    ifconfig lo0 inet6 "$addr" delete 2>/dev/null
+    ifconfig utun9 inet6 "$addr" prefixlen 128 alias 2>/dev/null && moved=$((moved+1))
+done < "$POOLFILE"
+echo "moved=$moved aliases"
+echo "== rotation egress test (3 aliases) =="
 /usr/bin/python3 - <<'PYEOF' 2>&1
 import socket
-for name,src in [("pool-on-utun9","2a11:6c7:110a:3d00::f75:aa")]:
-    s=socket.socket(socket.AF_INET6,socket.SOCK_STREAM)
-    s.settimeout(8)
+def egress(src):
     try:
-        s.bind((src,0))
-        s.connect(("2606:4700:4700::1111",443))
-        print(name,"CONNECT-OK")
-        # real egress check: fetch source ip as seen outside
+        infos=socket.getaddrinfo("api64.ipify.org",80,socket.AF_INET6,socket.SOCK_STREAM)
+        s=socket.socket(socket.AF_INET6,socket.SOCK_STREAM); s.settimeout(10)
+        s.bind((src,0)); s.connect(infos[0][4])
+        s.sendall(b"GET / HTTP/1.1\r\nHost: api64.ipify.org\r\nConnection: close\r\n\r\n")
+        buf=b""
+        while len(buf)<2048:
+            chunk=s.recv(1024)
+            if not chunk: break
+            buf+=chunk
+        s.close()
+        body=buf.decode(errors="replace").split("\r\n\r\n")[-1].strip()
+        return body[:50]
     except Exception as e:
-        print(name,"FAIL",repr(e)[:120])
-    finally: s.close()
+        return "FAIL "+repr(e)[:80]
+for i in (1,2,3):
+    a="2a11:6c7:110a:3d00::f75:%x"%i
+    print(a,"->",egress(a))
 PYEOF
-echo "== egress ip from utun9 alias =="
-/usr/bin/python3 - <<'PYEOF' 2>&1
-import socket,ssl
-try:
-    s=socket.socket(socket.AF_INET6,socket.SOCK_STREAM); s.settimeout(10)
-    s.bind(("2a11:6c7:110a:3d00::f75:aa",0))
-    # api64.ipify.org - resolve v6 only
-    infos=socket.getaddrinfo("api64.ipify.org",443,socket.AF_INET6)
-    s.connect(infos[0][4])
-    ctx=ssl.create_default_context()
-    ss=ctx.wrap_socket(s,server_hostname="api64.ipify.org")
-    ss.sendall(b"GET / HTTP/1.1\r\nHost: api64.ipify.org\r\nConnection: close\r\n\r\n")
-    data=ss.recv(4096).decode(errors="replace")
-    print("egress-ip-body:", data.split("\r\n\r\n")[-1][:60])
-    ss.close()
-except Exception as e:
-    print("egress FAIL", repr(e)[:120])
-PYEOF
-echo "== sysctls of interest =="
-sysctl net.inet6.ip6.forwarding 2>&1
-sysctl net.inet6.ip6.sourcecheck 2>&1
+echo "== real completion through engine =="
+api_key="$(grep -oE 'sk-[A-Za-z0-9_-]+' "$PFX/CREDENTIALS.txt" 2>/dev/null | head -1)"
+curl -sS -m 45 -w '\nHTTP:%{http_code} time:%{time_total}' -X POST \
+    -H "Authorization: Bearer $api_key" -H 'Content-Type: application/json' \
+    -d '{"model":"deepseek-v4.1-flash-free","messages":[{"role":"user","content":"Reply with just: 391"}],"max_tokens":10}' \
+    http://127.0.0.1:8080/v1/chat/completions 2>&1 | tail -c 400
+echo
