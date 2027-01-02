@@ -1,30 +1,27 @@
-# id=29
-# Re-measure after daemons had time to settle. Fix pool file ownership issue if pool-proxy can't read it.
+# id=30
+# FINAL TEST: real completion through pool egress + rotation behavior on 429.
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 PFX="/Users/alfiehall/Library/Application Support/opencode-unlimited-proxy"
 LOG=/Users/alfiehall/Library/Logs/opencode-unlimited-proxy
-echo "== daemon states =="
-for l in engine tunnel pool-proxy; do
-    s=$(sudo -n launchctl print system/org.opencodeunlimited.proxy.$l 2>/dev/null | awk '/state =/{print $3}')
-    echo "$l: ${s:-NOT-LOADED}"
-done
-echo "== pool-proxy err/log full =="
-tail -4 "$LOG/pool-proxy.err" 2>/dev/null
-tail -3 "$LOG/pool-proxy.log" 2>/dev/null
-echo "== pool file state =="
-ls -la "$PFX/source-pool.tsv" 2>&1 | head -1
-head -2 "$PFX/source-pool.tsv" 2>&1
-echo "== listeners now =="
-lsof -nP -iTCP:18080-18143 -sTCP:LISTEN 2>/dev/null | grep -c LISTEN
-echo "== config =="
-/usr/bin/python3 -c 'import json; d=json.load(open("/Users/alfiehall/Library/Application Support/opencode-unlimited-proxy/config.json")); print("proxies:",len(d.get("proxies",[])),"first:",(d.get("proxies") or ["?"])[0],"warp:",d.get("warp",{}).get("enabled"))' 2>&1
-echo "== tunnel log tail =="
-tail -3 "$LOG/tunnel.log" 2>/dev/null
-echo "== aliases on utun9 =="
-ifconfig utun9 2>/dev/null | grep -c 'inet6 2a11'
-echo "== engine.err tail =="
-tail -3 "$LOG/engine.err" 2>/dev/null
-echo "== egress test =="
-curl -s --max-time 12 -x http://127.0.0.1:18080 https://api6.ipify.org 2>&1 | head -c 50; echo
-echo "== engine health =="
-curl -s --max-time 6 http://127.0.0.1:8080/healthz 2>/dev/null | head -c 200
+api_key="$(grep -oE 'sk-[A-Za-z0-9_-]+' "$PFX/CREDENTIALS.txt" 2>/dev/null | head -1)"
+echo "== completion 1 =="
+curl -sS -m 90 -o /tmp/c1.json -w 'HTTP:%{http_code} time:%{time_total}s' -X POST \
+    -H "Authorization: Bearer $api_key" -H 'Content-Type: application/json' \
+    -d '{"model":"deepseek-v4.1-flash-free","messages":[{"role":"user","content":"reply with exactly: ok"}],"max_tokens":5}' \
+    http://127.0.0.1:8080/v1/chat/completions 2>&1
+echo
+head -c 300 /tmp/c1.json 2>/dev/null; echo
+echo "== completion 2 (different exit path) =="
+curl -sS -m 90 -o /tmp/c2.json -w 'HTTP:%{http_code} time:%{time_total}s' -X POST \
+    -H "Authorization: Bearer $api_key" -H 'Content-Type: application/json' \
+    -d '{"model":"deepseek-v4.1-flash-free","messages":[{"role":"user","content":"count: 1 2 3"}],"max_tokens":10}' \
+    http://127.0.0.1:8080/v1/chat/completions 2>&1
+echo
+head -c 300 /tmp/c2.json 2>/dev/null; echo
+echo "== engine proxy health state =="
+curl -s --max-time 6 "http://127.0.0.1:8080/proxies/health" 2>/dev/null | head -c 400
+echo
+echo "== engine log last rotation events =="
+grep -iE 'rotat|429|cool' "$LOG/engine.log" 2>/dev/null | tail -4
+echo "== second egress: verify DIFFERENT listener gives DIFFERENT ip =="
+curl -s --max-time 10 -x http://127.0.0.1:18100 https://api6.ipify.org 2>&1 | head -c 46; echo
