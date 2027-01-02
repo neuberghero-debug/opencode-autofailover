@@ -1,27 +1,38 @@
-# id=30
-# FINAL TEST: real completion through pool egress + rotation behavior on 429.
+# id=31
+# THEORY: upstream rate-limits per /64. All pool IPs share 3d00::/64.
+# The broker routes a /56 -> test if OTHER /64s inside it route (fresh quota space).
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
-PFX="/Users/alfiehall/Library/Application Support/opencode-unlimited-proxy"
-LOG=/Users/alfiehall/Library/Logs/opencode-unlimited-proxy
-api_key="$(grep -oE 'sk-[A-Za-z0-9_-]+' "$PFX/CREDENTIALS.txt" 2>/dev/null | head -1)"
-echo "== completion 1 =="
-curl -sS -m 90 -o /tmp/c1.json -w 'HTTP:%{http_code} time:%{time_total}s' -X POST \
-    -H "Authorization: Bearer $api_key" -H 'Content-Type: application/json' \
-    -d '{"model":"deepseek-v4.1-flash-free","messages":[{"role":"user","content":"reply with exactly: ok"}],"max_tokens":5}' \
-    http://127.0.0.1:8080/v1/chat/completions 2>&1
-echo
-head -c 300 /tmp/c1.json 2>/dev/null; echo
-echo "== completion 2 (different exit path) =="
-curl -sS -m 90 -o /tmp/c2.json -w 'HTTP:%{http_code} time:%{time_total}s' -X POST \
-    -H "Authorization: Bearer $api_key" -H 'Content-Type: application/json' \
-    -d '{"model":"deepseek-v4.1-flash-free","messages":[{"role":"user","content":"count: 1 2 3"}],"max_tokens":10}' \
-    http://127.0.0.1:8080/v1/chat/completions 2>&1
-echo
-head -c 300 /tmp/c2.json 2>/dev/null; echo
-echo "== engine proxy health state =="
-curl -s --max-time 6 "http://127.0.0.1:8080/proxies/health" 2>/dev/null | head -c 400
-echo
-echo "== engine log last rotation events =="
-grep -iE 'rotat|429|cool' "$LOG/engine.log" 2>/dev/null | tail -4
-echo "== second egress: verify DIFFERENT listener gives DIFFERENT ip =="
-curl -s --max-time 10 -x http://127.0.0.1:18100 https://api6.ipify.org 2>&1 | head -c 46; echo
+echo "== test egress from a DIFFERENT /64 inside the routed /56 =="
+sudo -n ifconfig utun9 inet6 2a11:6c7:110a:3d42::beef alias 2>&1
+sleep 3
+/usr/bin/python3 - <<'PY'
+import socket
+for ip in ["2a11:6c7:110a:3d42::beef","2a11:6c7:110a:3dff::1234","2a11:6c7:110a:3d80::7777"]:
+    try:
+        if ip != "2a11:6c7:110a:3d42::beef":
+            import subprocess; subprocess.run(["sudo","-n","ifconfig","utun9","inet6",ip,"alias"],capture_output=True)
+            import time; time.sleep(2)
+        s=socket.socket(socket.AF_INET6,socket.SOCK_STREAM); s.settimeout(10)
+        s.bind((ip,0)); s.connect(("2606:4700:20::681a:ae5",443))
+        print(ip,"CONNECT-OK")
+        s.close()
+    except Exception as e:
+        print(ip,"FAIL",e)
+PY
+echo "== what does upstream see via a non-3d00 ip (real http) =="
+curl -s --max-time 12 --interface 2a11:6c7:110a:3d42::beef https://api6.ipify.org 2>&1 | head -c 46; echo
+echo "== does upstream 429 reset on the new /64? direct bind opencode api =="
+/usr/bin/python3 - <<'PY'
+import socket,ssl
+ip="2a11:6c7:110a:3d42::beef"
+try:
+    s=socket.socket(socket.AF_INET6,socket.SOCK_STREAM); s.settimeout(15)
+    s.bind((ip,0)); s.connect(("opencode.ai",443))
+    ctx=ssl.create_default_context(); s=ctx.wrap_socket(s,server_hostname="opencode.ai")
+    req=b"GET / HTTP/1.1\r\nHost: opencode.ai\r\nConnection: close\r\n\r\n"
+    s.sendall(req)
+    print("opencode.ai from 3d42::beef ->", s.recv(80).split(b"\r\n")[0])
+    s.close()
+except Exception as e:
+    print("FAIL",e)
+PY
